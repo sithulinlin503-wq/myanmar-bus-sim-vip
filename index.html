@@ -419,7 +419,7 @@
     <div class="w-full flex flex-col gap-1.5">
 
       <!-- Row 1: Money/Passengers/Fuel + Right Quick Action Buttons -->
-      <div class="w-full flex items-center justify-between gap-1 pl-[52px] sm:pl-[56px]">
+      <div class="w-full flex items-center justify-between gap-1 pl-1 sm:pl-2">
         <div class="glass rounded-xl px-2 py-1 flex items-center gap-1.5 sm:gap-2 pointer-events-auto min-w-0">
           <span id="hud-money" class="font-num text-[10px] sm:text-xs font-extrabold text-emerald-300 truncate">35,000 Ks</span>
           <span class="text-white/20 text-[10px]">|</span>
@@ -2824,9 +2824,27 @@ public:
         this.scene.add(this.rainSystem);
       },
 
+      _chaseGeom() {
+        // Portrait phones have a narrow horizontal FOV, so the bus filled the
+        // whole screen. Pull the chase camera back (and widen FOV) when the
+        // aspect is portrait; landscape stays exactly as before.
+        const a = this.camera.aspect || (window.innerWidth / window.innerHeight);
+        const k = a < 1 ? Math.min(1.8, 1.0 / a) : 1;
+        return { dist: 13.5 * k, height: 4.8 + (k - 1) * 3.5, fov: a < 0.7 ? 68 : (a < 1 ? 64 : 60), k };
+      },
+
+      _applyAspectFov() {
+        this.camera.aspect = window.innerWidth / window.innerHeight;
+        this.camera.fov = this._chaseGeom().fov;
+        this.camera.updateProjectionMatrix();
+      },
+
       _snapChaseCamera() {
         const p = this.physics.pos, h = this.physics.headingRad;
-        this.camera.position.set(p.x - Math.sin(h) * 13.5, p.y + 4.8, p.z - Math.cos(h) * 13.5);
+        const g = this._chaseGeom();
+        this.camera.fov = g.fov;
+        this.camera.updateProjectionMatrix();
+        this.camera.position.set(p.x - Math.sin(h) * g.dist, p.y + g.height, p.z - Math.cos(h) * g.dist);
         this.camera.lookAt(p.x + Math.sin(h) * 6.5, p.y + 2.3, p.z + Math.cos(h) * 6.5);
       },
 
@@ -2856,8 +2874,7 @@ public:
 
       _bindEvents() {
         const onResize = () => {
-          this.camera.aspect = window.innerWidth / window.innerHeight;
-          this.camera.updateProjectionMatrix();
+          this._applyAspectFov();
           this.renderer.setSize(window.innerWidth, window.innerHeight);
           if (this.controls.mode === 'gyro') this.controls.calibrateGyro();
         };
@@ -3014,10 +3031,11 @@ public:
       _updateCamera(dt) {
         const p = this.physics.pos, h = this.physics.headingRad;
         if (this.camMode === 0) {
+          const g = this._chaseGeom();
           const desired = new THREE.Vector3(
-            p.x - Math.sin(h) * 13.5,
-            Math.max(p.y + 4.8, 4.2),
-            p.z - Math.cos(h) * 13.5
+            p.x - Math.sin(h) * g.dist,
+            Math.max(p.y + g.height, 4.2),
+            p.z - Math.cos(h) * g.dist
           );
           this.camera.position.lerp(desired, Math.min(1, 8.2 * dt));
           this.camera.lookAt(p.x + Math.sin(h) * 6.5, p.y + 2.3, p.z + Math.cos(h) * 6.5);
@@ -3035,7 +3053,7 @@ public:
           );
         } else {
           // Free Orbit Camera
-          const dist = 21, ang = h + this.orbitYaw;
+          const dist = 21 * this._chaseGeom().k, ang = h + this.orbitYaw;
           const desired = new THREE.Vector3(
             p.x - Math.sin(ang) * dist,
             p.y + 6.0 + this.orbitPitch * 14,
