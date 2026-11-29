@@ -1,0 +1,3222 @@
+<!DOCTYPE html>
+<html lang="my">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Myanmar Bus Simulator 3D: VIP Express Edition</title>
+
+  <!-- Tailwind CSS (vendored locally) -->
+  <script src="tailwind.js"></script>
+  <!-- Three.js r128 + GLTFLoader (vendored locally) -->
+  <script src="three.min.js"></script>
+  <script src="GLTFLoader.js"></script>
+  <!-- Google Fonts: Noto Sans Myanmar & Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800;900&family=Noto+Sans+Myanmar:wght@400;600;700&display=swap" rel="stylesheet">
+
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+      background-color: #161b22;
+      font-family: 'Noto Sans Myanmar', 'Inter', sans-serif;
+      touch-action: none;
+    }
+
+    #viewport {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100dvh;
+      z-index: 1;
+      touch-action: none;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .font-num {
+      font-family: 'Inter', sans-serif;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* HUD locked strictly to viewport safe areas (360px portrait & landscape safe) */
+    #hud {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100dvh;
+      z-index: 20;
+      pointer-events: none;
+      padding-top: max(6px, env(safe-area-inset-top));
+      padding-right: max(6px, env(safe-area-inset-right));
+      padding-bottom: max(6px, env(safe-area-inset-bottom));
+      padding-left: max(6px, env(safe-area-inset-left));
+      overflow: hidden;
+    }
+
+    .glass {
+      background: rgba(13, 17, 23, 0.78);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.42);
+    }
+
+    .hud-btn {
+      background: rgba(20, 26, 36, 0.86);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+      transition: transform 0.08s ease, background 0.15s ease, border-color 0.15s ease;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .hud-btn:active { transform: scale(0.92); }
+    .hud-btn.active {
+      background: #d97706;
+      color: #ffffff;
+      border-color: #fde68a;
+      box-shadow: 0 0 12px rgba(217, 119, 6, 0.55);
+    }
+    .hud-btn.active-green {
+      background: #059669;
+      color: #ffffff;
+      border-color: #a7f3d0;
+    }
+    .hud-btn.active-red {
+      background: #dc2626;
+      color: #ffffff;
+      border-color: #fecaca;
+    }
+    .hud-btn.active-blue {
+      background: #0284c7;
+      color: #ffffff;
+      border-color: #bae6fd;
+    }
+
+    /* Steering Wheel - Fluid sizing so 360px Portrait NEVER clips */
+    #steering-wheel-wrap {
+      width: clamp(90px, 24.5vw, 140px);
+      height: clamp(90px, 24.5vw, 140px);
+      position: relative;
+      touch-action: none;
+      flex-shrink: 0;
+    }
+
+    #steering-wheel-svg {
+      width: 100%;
+      height: 100%;
+      filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.65));
+      will-change: transform;
+    }
+
+    /* Metallic Pedals */
+    .pedal {
+      background: linear-gradient(180deg, #353c47 0%, #1d222b 55%, #11151c 100%);
+      border: 1.5px solid rgba(255, 255, 255, 0.24);
+      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.52), inset 0 2px 3px rgba(255, 255, 255, 0.14);
+      position: relative;
+      overflow: hidden;
+      transition: transform 0.06s ease, border-color 0.12s ease;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .pedal::before {
+      content: '';
+      position: absolute;
+      inset: 5px;
+      border-radius: 8px;
+      background: repeating-linear-gradient(
+        0deg,
+        rgba(255,255,255,0.08) 0px,
+        rgba(255,255,255,0.08) 3px,
+        transparent 3px,
+        transparent 8px
+      );
+      pointer-events: none;
+    }
+    .pedal-brake {
+      width: clamp(42px, 11.8vw, 58px);
+      height: clamp(60px, 15.2vw, 84px);
+    }
+    .pedal-gas {
+      width: clamp(46px, 12.8vw, 62px);
+      height: clamp(74px, 18.2vw, 102px);
+    }
+    .pedal.pressed-gas {
+      transform: scale(0.93) translateY(3px);
+      border-color: #10b981;
+      box-shadow: 0 0 16px rgba(16, 185, 129, 0.65);
+    }
+    .pedal.pressed-brake {
+      transform: scale(0.93) translateY(3px);
+      border-color: #ef4444;
+      box-shadow: 0 0 16px rgba(239, 68, 68, 0.65);
+    }
+
+    @media (orientation: landscape) and (max-height: 500px) {
+      #steering-wheel-wrap {
+        width: clamp(86px, 21vh, 118px);
+        height: clamp(86px, 21vh, 118px);
+      }
+      .pedal-brake { width: 46px; height: 60px; }
+      .pedal-gas { width: 50px; height: 76px; }
+      #gps-card { max-width: 170px; }
+      #minimap-svg-wrap { width: 32px !important; }
+    }
+
+    /* Touch-Drag Visual Ring */
+    #drag-ring {
+      position: fixed;
+      width: 68px;
+      height: 68px;
+      border-radius: 9999px;
+      border: 2px solid rgba(245, 158, 11, 0.65);
+      background: radial-gradient(circle, rgba(245, 158, 11, 0.18) 0%, transparent 70%);
+      pointer-events: none;
+      transform: translate(-50%, -50%);
+      z-index: 15;
+      display: none;
+    }
+    #drag-knob {
+      position: fixed;
+      width: 22px;
+      height: 22px;
+      border-radius: 9999px;
+      background: #f59e0b;
+      box-shadow: 0 0 12px rgba(245, 158, 11, 0.85);
+      pointer-events: none;
+      transform: translate(-50%, -50%);
+      z-index: 16;
+      display: none;
+    }
+
+    .card-opt {
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    .card-opt.selected {
+      border-color: #f59e0b !important;
+      background: rgba(217, 119, 6, 0.22) !important;
+      box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.35);
+    }
+
+    @keyframes pulseStop {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.72); }
+      50% { box-shadow: 0 0 0 10px rgba(16, 185, 129, 0); }
+    }
+    .pulse-stop { animation: pulseStop 1.4s infinite; }
+
+    /* Selectable text inputs & C++ source viewer */
+    input[type="text"], .selectable-code {
+      user-select: text !important;
+      -webkit-user-select: text !important;
+    }
+    .selectable-code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      white-space: pre;
+    }
+    .cpp-kw { color: #38bdf8; font-weight: 700; }
+    .cpp-ty { color: #fbbf24; }
+    .cpp-num { color: #f472b6; }
+    .cpp-cm { color: #64748b; font-style: italic; }
+
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.22); border-radius: 99px; }
+  </style>
+</head>
+<body class="text-slate-100">
+
+  <!-- 3D WebGL Canvas Container -->
+  <div id="viewport"></div>
+
+  <!-- Touch-Drag Visual Feedback -->
+  <div id="drag-ring"></div>
+  <div id="drag-knob"></div>
+
+  <!-- ========================================================= -->
+  <!-- SETTINGS / .GLB GARAGE / C++17 ENGINE MODAL               -->
+  <!-- ========================================================= -->
+  <div id="settings-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-sm">
+    <div class="glass w-full max-w-xl max-h-[90dvh] rounded-3xl p-4 sm:p-5 border border-white/15 flex flex-col">
+      <div class="flex items-center justify-between mb-3 shrink-0">
+        <h2 class="text-sm sm:text-base font-bold text-amber-400">⚙️ ဆက်တင် • VIP Garage • C++17 Engine</h2>
+        <button onclick="UI.toggleSettings(false)" class="hud-btn w-8 h-8 rounded-xl text-xs font-bold">✕</button>
+      </div>
+
+      <!-- 3 Tabs -->
+      <div class="grid grid-cols-3 gap-1.5 mb-3 shrink-0">
+        <button id="tab-btn-general" onclick="UI.switchTab('general')" class="py-2 rounded-xl text-[11px] font-bold bg-amber-500 text-slate-950 cursor-pointer">
+          🎮 Controls
+        </button>
+        <button id="tab-btn-garage" onclick="UI.switchTab('garage')" class="py-2 rounded-xl text-[11px] font-bold bg-slate-800 text-slate-200 border border-white/15 cursor-pointer">
+          📦 .glb Bus
+        </button>
+        <button id="tab-btn-cpp" onclick="UI.switchTab('cpp')" class="py-2 rounded-xl text-[11px] font-bold bg-slate-800 text-slate-200 border border-white/15 cursor-pointer">
+          ⚙️ C++17 Engine
+        </button>
+      </div>
+
+      <!-- TAB 1: CONTROLS & GRAPHICS -->
+      <div id="tab-general" class="overflow-y-auto flex-1 space-y-3 pr-1">
+        <div>
+          <label class="text-[11px] font-bold text-slate-300 block mb-1.5">ထိန်းချုပ်မှုပုံစံ (Control Mode)</label>
+          <div class="grid grid-cols-3 gap-2">
+            <button onclick="UI.selectControlMode('wheel')" data-ctrl="wheel" class="card-opt selected glass rounded-xl py-2 px-1 text-center border-2 border-transparent">
+              <div class="text-base">🎡</div><div class="text-[10px] font-bold">စတီယာတိုင်</div>
+            </button>
+            <button onclick="UI.selectControlMode('gyro')" data-ctrl="gyro" class="card-opt glass rounded-xl py-2 px-1 text-center border-2 border-transparent">
+              <div class="text-base">📱</div><div class="text-[10px] font-bold">ဖုန်းစောင်း</div>
+            </button>
+            <button onclick="UI.selectControlMode('drag')" data-ctrl="drag" class="card-opt glass rounded-xl py-2 px-1 text-center border-2 border-transparent">
+              <div class="text-base">👆</div><div class="text-[10px] font-bold">လက်ဆွဲ</div>
+            </button>
+          </div>
+        </div>
+
+        <div class="bg-slate-900/75 rounded-2xl p-3 border border-white/10">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-[11px] font-bold text-sky-300">📱 Gyroscope Tilt ချိန်ညှိရန်</span>
+            <button onclick="Game.controls.requestGyroPermission()" class="px-2.5 py-1 rounded-lg bg-sky-500 text-slate-950 font-bold text-[10px] cursor-pointer">Sensor ဖွင့်</button>
+          </div>
+          <button onclick="Game.controls.calibrateGyro()" class="w-full py-1.5 rounded-xl bg-slate-800 border border-white/15 text-[11px] font-bold text-white cursor-pointer">
+            🎯 ဗဟိုချိန်ညှိမည် (Calibrate Center)
+          </button>
+        </div>
+
+        <div>
+          <label class="text-[11px] font-bold text-slate-300 block mb-1.5">ရုပ်ထွက်အရည်အသွေး (Graphics Quality)</label>
+          <div class="grid grid-cols-3 gap-2">
+            <button onclick="UI.setQuality('low')" data-qual="low" class="card-opt glass py-2 rounded-xl text-xs font-bold border border-transparent">Low</button>
+            <button onclick="UI.setQuality('medium')" data-qual="medium" class="card-opt selected glass py-2 rounded-xl text-xs font-bold border border-transparent">Medium</button>
+            <button onclick="UI.setQuality('high')" data-qual="high" class="card-opt glass py-2 rounded-xl text-xs font-bold border border-transparent">High</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <button id="settings-sound-btn" onclick="Game.toggleMute()" class="hud-btn active-green py-2.5 rounded-xl text-xs font-bold">
+            🔊 အသံ: ON
+          </button>
+          <button onclick="Game.resetBusToRoad(); UI.toggleSettings(false);" class="hud-btn py-2.5 rounded-xl text-xs font-bold text-amber-300">
+            🔄 ကားပြန်တည့်မည်
+          </button>
+        </div>
+      </div>
+
+      <!-- TAB 2: .GLB BUS GARAGE (LOCAL FILE + DIRECT URL + SCALE/ROTATION) -->
+      <div id="tab-garage" class="hidden overflow-y-auto flex-1 space-y-3 pr-1">
+        <div class="bg-slate-900/80 rounded-2xl p-3.5 border border-amber-500/30 space-y-3">
+          <div>
+            <div class="text-xs font-bold text-amber-300">🚌 Built-in ရွှေမန္တလာ VIP Express Coach</div>
+            <p class="text-[11px] text-slate-300 mt-0.5 leading-relaxed">
+              Scania / Yutong VIP Express 3D ကားကို ဂိမ်းထဲတွင် တိုက်ရိုက်တည်ဆောက်ထားပြီးဖြစ်ပါသည်။ မိမိစိတ်ကြိုက် <span class="font-num text-amber-200">.glb</span> ဖိုင် သို့မဟုတ် URL ဖြင့်လည်း အစားထိုးမောင်းနှင်နိုင်ပါသည်။
+            </p>
+          </div>
+
+          <!-- Local .glb File Upload -->
+          <label class="w-full flex flex-col items-center justify-center py-3.5 px-3 rounded-2xl border-2 border-dashed border-amber-400/50 bg-amber-500/10 hover:bg-amber-500/20 cursor-pointer transition">
+            <span class="text-xl">📁</span>
+            <span class="text-xs font-bold text-amber-200 mt-0.5">စက်ထဲမှ .glb / .gltf ဖိုင်ရွေးမည်</span>
+            <span id="glb-status" class="text-[10px] text-slate-400 mt-0.5">လက်ရှိ: Built-in ရွှေမန္တလာ VIP Express</span>
+            <input id="glb-file-input" type="file" accept=".glb,.gltf" class="hidden" onchange="Game.bus.loadCustomGLBFile(this.files[0])" />
+          </label>
+
+          <!-- Direct .glb URL Input -->
+          <div>
+            <label class="text-[10px] font-bold text-slate-300 block mb-1">သို့မဟုတ် Direct .glb URL ထည့်သွင်းရန်</label>
+            <div class="flex gap-1.5">
+              <input id="glb-url-input" type="text" placeholder="https://example.com/scania_bus.glb" class="flex-1 bg-slate-950 border border-white/20 rounded-xl px-2.5 py-2 text-[11px] text-white outline-none focus:border-amber-400" />
+              <button onclick="Game.bus.loadCustomGLBUrl(document.getElementById('glb-url-input').value)" class="px-3 py-2 rounded-xl bg-amber-500 text-slate-950 font-bold text-[11px] cursor-pointer shrink-0">Load</button>
+            </div>
+          </div>
+
+          <!-- Scale & Rotation Sliders for Custom .glb -->
+          <div class="bg-slate-950/70 rounded-xl p-2.5 border border-white/10 space-y-2">
+            <div class="flex items-center gap-2">
+              <span class="text-[10px] text-slate-300 w-16 shrink-0">အရွယ် (Scale):</span>
+              <input id="glb-scale-slider" type="range" min="0.5" max="1.8" step="0.05" value="1.0" class="flex-1 accent-amber-400" oninput="Game.bus.setCustomGLBScale(this.value)" />
+              <span id="glb-scale-val" class="font-num text-[10px] font-bold text-amber-300 w-8 text-right">1.00</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="text-[10px] text-slate-300 w-16 shrink-0">လှည့်ရန် (Rot):</span>
+              <input id="glb-rot-slider" type="range" min="0" max="270" step="90" value="0" class="flex-1 accent-sky-400" oninput="Game.bus.setCustomGLBRotation(this.value)" />
+              <span id="glb-rot-val" class="font-num text-[10px] font-bold text-sky-300 w-8 text-right">0°</span>
+            </div>
+          </div>
+
+          <button onclick="Game.bus.restoreBuiltInVIP()" class="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/15 text-xs font-bold text-white cursor-pointer">
+            ↩️ Reset to Built-in VIP Bus (ရွှေမန္တလာ VIP ပြန်သုံးမည်)
+          </button>
+        </div>
+      </div>
+
+      <!-- TAB 3: C++17 ENGINE TELEMETRY & SOURCE CODE -->
+      <div id="tab-cpp" class="hidden flex-1 flex-col min-h-0 gap-2 overflow-hidden">
+        <div class="grid grid-cols-3 gap-1.5 shrink-0">
+          <div class="bg-slate-900/85 rounded-xl p-2 border border-white/10">
+            <div class="text-[9px] text-slate-400 font-bold">RPM / GEAR</div>
+            <div id="tele-rpm" class="font-num text-xs font-bold text-amber-300">750 • D1</div>
+          </div>
+          <div class="bg-slate-900/85 rounded-xl p-2 border border-white/10">
+            <div class="text-[9px] text-slate-400 font-bold">TORQUE</div>
+            <div id="tele-torque" class="font-num text-xs font-bold text-emerald-300">0 Nm</div>
+          </div>
+          <div class="bg-slate-900/85 rounded-xl p-2 border border-white/10">
+            <div class="text-[9px] text-slate-400 font-bold">SLIP / GRIP</div>
+            <div id="tele-slip" class="font-num text-xs font-bold text-sky-300">0.0% • 100%</div>
+          </div>
+          <div class="bg-slate-900/85 rounded-xl p-2 border border-white/10">
+            <div class="text-[9px] text-slate-400 font-bold">SUSP F/R</div>
+            <div id="tele-susp" class="font-num text-xs font-bold text-white">0.0 / 0.0 cm</div>
+          </div>
+          <div class="bg-slate-900/85 rounded-xl p-2 border border-white/10">
+            <div class="text-[9px] text-slate-400 font-bold">PITCH / ROLL</div>
+            <div id="tele-att" class="font-num text-xs font-bold text-white">0.0° / 0.0°</div>
+          </div>
+          <div class="bg-slate-900/85 rounded-xl p-2 border border-white/10">
+            <div class="text-[9px] text-slate-400 font-bold">TEMP / TICK</div>
+            <div id="tele-temp" class="font-num text-xs font-bold text-rose-300">78°C • 60Hz</div>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between gap-2 shrink-0">
+          <span class="text-[10px] font-num font-bold text-sky-300 truncate">MyanmarBusVehicleEngine.cpp</span>
+          <div class="flex gap-1.5 shrink-0">
+            <button onclick="UI.copyCppCode()" class="px-2.5 py-1 rounded-lg bg-amber-500 text-slate-950 font-bold text-[10px] cursor-pointer">📋 Copy</button>
+            <button onclick="UI.downloadCppCode()" class="px-2.5 py-1 rounded-lg bg-emerald-500 text-slate-950 font-bold text-[10px] cursor-pointer">⬇️ .cpp</button>
+          </div>
+        </div>
+
+        <pre id="cpp-code-view" class="selectable-code flex-1 overflow-auto bg-slate-950/95 border border-white/15 rounded-2xl p-3 text-[10px] leading-relaxed text-slate-200"></pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- MOBILE-FIRST RESPONSIVE HUD (360px PORTRAIT & LANDSCAPE)  -->
+  <!-- ========================================================= -->
+  <div id="hud" class="flex flex-col justify-between">
+
+    <!-- TOP BAR: 52px top-left safe margin so Preview 'X' NEVER overlaps -->
+    <div class="w-full flex flex-col gap-1.5">
+
+      <!-- Row 1: Money/Passengers/Fuel + Right Quick Action Buttons -->
+      <div class="w-full flex items-center justify-between gap-1 pl-[52px] sm:pl-[56px]">
+        <div class="glass rounded-xl px-2 py-1 flex items-center gap-1.5 sm:gap-2 pointer-events-auto min-w-0">
+          <span id="hud-money" class="font-num text-[10px] sm:text-xs font-extrabold text-emerald-300 truncate">35,000 Ks</span>
+          <span class="text-white/20 text-[10px]">|</span>
+          <span id="hud-pax" class="font-num text-[10px] sm:text-xs font-bold text-sky-300 shrink-0">👥18/42</span>
+          <div class="flex items-center gap-0.5 shrink-0">
+            <span class="text-[10px]">⛽</span>
+            <div class="w-6 sm:w-11 h-1.5 bg-slate-800 rounded-full overflow-hidden border border-white/10">
+              <div id="hud-fuel" class="h-full bg-gradient-to-r from-emerald-500 to-lime-400" style="width: 100%;"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 5 Right Action Buttons (Compact 30px on 360px phones -> zero clipping) -->
+        <div class="flex items-center gap-1 pointer-events-auto shrink-0">
+          <button onclick="Game.cycleCamera()" title="ကင်မရာ (C)" class="hud-btn w-[30px] h-[30px] sm:w-9 sm:h-9 rounded-lg sm:rounded-xl text-xs sm:text-sm">🎥</button>
+          <button id="btn-weather" onclick="Game.cycleWeather()" title="ရာသီဥတု" class="hud-btn w-[30px] h-[30px] sm:w-9 sm:h-9 rounded-lg sm:rounded-xl text-xs sm:text-sm">🌤️</button>
+          <button id="btn-ctrl-quick" onclick="UI.cycleControlQuick()" title="ထိန်းချုပ်မှု" class="hud-btn w-[30px] h-[30px] sm:w-9 sm:h-9 rounded-lg sm:rounded-xl text-xs sm:text-sm">🎡</button>
+          <button id="btn-mute-quick" onclick="Game.toggleMute()" title="အသံ" class="hud-btn w-[30px] h-[30px] sm:w-9 sm:h-9 rounded-lg sm:rounded-xl text-xs sm:text-sm">🔊</button>
+          <button onclick="UI.toggleSettings(true)" title="ဆက်တင် / .glb / C++" class="hud-btn w-[30px] h-[30px] sm:w-9 sm:h-9 rounded-lg sm:rounded-xl text-xs sm:text-sm">⚙️</button>
+        </div>
+      </div>
+
+      <!-- Row 2: Compact Bus Dashboard Switches + Live Myanmar GPS Mini-Map -->
+      <div class="w-full flex items-start justify-between gap-1.5">
+        <div class="flex flex-wrap items-center gap-1 pointer-events-auto max-w-[48%] sm:max-w-xs">
+          <button id="btn-engine" onclick="Game.bus.toggleEngine()" title="စက်နှိုး/ပိတ် (E)" class="hud-btn active-green w-7 h-7 sm:w-8 sm:h-8 rounded-lg text-[11px]">🔑</button>
+          <button id="btn-sig-l" onclick="Game.bus.toggleSignal('left')" title="ဘယ်အချက်ပြ (Q)" class="hud-btn w-7 h-7 sm:w-8 sm:h-8 rounded-lg text-[10px] font-black">◀</button>
+          <button id="btn-hazard" onclick="Game.bus.toggleHazard()" title="အန္တရာယ်မီး" class="hud-btn w-7 h-7 sm:w-8 sm:h-8 rounded-lg text-[10px]">⚠️</button>
+          <button id="btn-sig-r" onclick="Game.bus.toggleSignal('right')" title="ညာအချက်ပြ" class="hud-btn w-7 h-7 sm:w-8 sm:h-8 rounded-lg text-[10px] font-black">▶</button>
+          <button id="btn-lights" onclick="Game.bus.cycleHeadlights()" title="ရှေ့မီး (L)" class="hud-btn h-7 sm:h-8 px-1.5 rounded-lg text-[10px] font-bold gap-0.5">
+            <span>💡</span><span id="hud-light-mode" class="font-num text-[8px]">OFF</span>
+          </button>
+          <button id="btn-wipers" onclick="Game.bus.toggleWipers()" title="ရေသုတ်တံ (K)" class="hud-btn w-7 h-7 sm:w-8 sm:h-8 rounded-lg text-[11px]">🧽</button>
+          <button id="btn-door" onclick="Game.toggleDoor()" title="တံခါး (O)" class="hud-btn w-7 h-7 sm:w-8 sm:h-8 rounded-lg text-[11px]">🚪</button>
+          <button onclick="Game.audio.playExpressAirHorn()" title="Express လေဟွန်း (H)" class="hud-btn w-7 h-7 sm:w-8 sm:h-8 rounded-lg text-[11px]">📯</button>
+        </div>
+
+        <!-- Compact Myanmar GPS Mini-Map -->
+        <div id="gps-card" class="glass rounded-xl p-1.5 flex items-center gap-1.5 pointer-events-auto max-w-[50%] sm:max-w-[232px]">
+          <div class="min-w-0 text-right pl-1">
+            <div id="hud-city" class="text-[10px] sm:text-[11px] font-bold text-amber-300 truncate">📍 ရန်ကုန်</div>
+            <div id="hud-next" class="text-[9px] sm:text-[10px] font-semibold text-white truncate">➔ ၁၁၅ မိုင် • <span class="font-num text-sky-300">340m</span></div>
+            <div id="hud-cam-weather" class="text-[8px] sm:text-[9px] text-slate-300 truncate">Chase • နံနက်ခင်း</div>
+          </div>
+          <div id="minimap-svg-wrap" class="w-[34px] sm:w-[44px] shrink-0 bg-slate-950/75 rounded-lg p-0.5 border border-white/15">
+            <svg viewBox="0 0 180 310" class="w-full h-auto block">
+              <path d="M 88,10 L 106,16 L 118,32 L 112,50 L 122,68 L 138,76 L 158,92 L 166,112 L 154,132 L 136,144 L 126,158 L 118,176 L 112,196 L 124,224 L 136,256 L 138,284 L 128,298 L 120,282 L 114,250 L 102,220 L 94,204 L 84,212 L 68,214 L 54,208 L 50,194 L 56,178 L 46,160 L 34,138 L 28,116 L 36,98 L 48,84 L 52,62 L 66,42 L 74,22 Z"
+                    fill="#1e293b" stroke="#94a3b8" stroke-width="3.5" stroke-linejoin="round"/>
+              <path d="M 80,196 L 83,166 L 84,138 L 62,118 L 86,96 L 118,128 L 96,174 Z"
+                    fill="none" stroke="#d97706" stroke-width="4.5" stroke-dasharray="6 4" opacity="0.9"/>
+              <circle cx="80" cy="196" r="5" fill="#f59e0b"/>
+              <circle cx="83" cy="166" r="4" fill="#38bdf8"/>
+              <circle cx="84" cy="138" r="5" fill="#fb923c"/>
+              <circle cx="62" cy="118" r="5" fill="#f97316"/>
+              <circle cx="86" cy="96" r="5" fill="#f43f5e"/>
+              <circle cx="118" cy="128" r="5" fill="#34d399"/>
+              <g id="gps-bus-marker" transform="translate(80, 196)">
+                <circle r="11" fill="#10b981" opacity="0.35"/>
+                <polygon points="0,-10 7,7 0,3.5 -7,7" fill="#10b981" stroke="#ffffff" stroke-width="2"/>
+              </g>
+            </svg>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- CENTER TOAST & STATION BOARDING PROMPT -->
+    <div class="flex flex-col items-center gap-2 pointer-events-none my-auto px-2">
+      <div id="toast" class="hidden glass rounded-2xl px-3.5 py-2 text-center border border-amber-500/45 max-w-[92%]">
+        <div id="toast-text" class="text-[11px] sm:text-xs font-bold text-amber-200"></div>
+      </div>
+
+      <button id="station-btn" onclick="Game.toggleDoor()" class="hidden pointer-events-auto pulse-stop px-4 py-2 rounded-2xl bg-emerald-600 text-white font-bold text-xs sm:text-sm shadow-xl cursor-pointer">
+        🚪 ဂိတ်ရောက်ပြီ! တံခါးဖွင့်ရန် နှိပ်ပါ
+      </button>
+    </div>
+
+    <!-- BOTTOM CONTROLS DOCK (GUARANTEED ZERO OVERFLOW ON 360px PORTRAIT & LANDSCAPE) -->
+    <div class="w-full flex items-end justify-between gap-1.5">
+
+      <!-- LEFT: Control Mode Specific Steering Zone -->
+      <div class="pointer-events-auto flex items-end shrink-0">
+        <!-- Mode 1: Interactive Rotary Steering Wheel -->
+        <div id="ctrl-wheel-zone">
+          <div id="steering-wheel-wrap">
+            <svg id="steering-wheel-svg" viewBox="0 0 200 200">
+              <defs>
+                <linearGradient id="wheelRim" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#3f4652"/>
+                  <stop offset="50%" stop-color="#14181f"/>
+                  <stop offset="100%" stop-color="#222831"/>
+                </linearGradient>
+                <linearGradient id="metalSpoke" x1="0%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" stop-color="#9ca3af"/>
+                  <stop offset="100%" stop-color="#374151"/>
+                </linearGradient>
+              </defs>
+              <circle cx="100" cy="100" r="84" fill="none" stroke="url(#wheelRim)" stroke-width="20"/>
+              <circle cx="100" cy="100" r="84" fill="none" stroke="rgba(255,255,255,0.18)" stroke-width="2"/>
+              <rect x="93" y="6" width="14" height="20" rx="4" fill="#d97706" stroke="#111827" stroke-width="1.5"/>
+              <path d="M 28,92 L 76,92 L 76,108 L 28,108 Z" fill="url(#metalSpoke)"/>
+              <path d="M 124,92 L 172,92 L 172,108 L 124,108 Z" fill="url(#metalSpoke)"/>
+              <path d="M 91,124 L 109,124 L 109,174 L 91,174 Z" fill="url(#metalSpoke)"/>
+              <circle cx="100" cy="100" r="30" fill="#14181f" stroke="#d97706" stroke-width="3"/>
+              <circle cx="100" cy="100" r="18" fill="#1f2937"/>
+              <text x="100" y="105" text-anchor="middle" fill="#fbbf24" font-size="13" font-weight="900" font-family="Inter, sans-serif">VIP</text>
+            </svg>
+          </div>
+        </div>
+
+        <!-- Mode 2: Phone Tilt / Gyroscope -->
+        <div id="ctrl-gyro-zone" class="hidden glass rounded-2xl p-2 w-[104px] sm:w-[136px]">
+          <div class="flex items-center justify-between text-[9px] font-bold text-sky-300 mb-1">
+            <span>📱 စောင်းထိန်း</span>
+            <button onclick="Game.controls.calibrateGyro()" class="px-1.5 py-0.5 rounded bg-sky-500/25 border border-sky-400/40 text-white text-[8px] cursor-pointer">ချိန်</button>
+          </div>
+          <div class="w-full h-2 bg-slate-900 rounded-full relative overflow-hidden border border-white/15">
+            <div class="absolute left-1/2 top-0 bottom-0 w-0.5 bg-white/30"></div>
+            <div id="gyro-bar-dot" class="absolute top-0 bottom-0 w-4 rounded-full bg-amber-400" style="left: calc(50% - 8px);"></div>
+          </div>
+        </div>
+
+        <!-- Mode 3: Touch-Drag Auto-Cruise -->
+        <div id="ctrl-drag-zone" class="hidden">
+          <button id="btn-autocruise" onclick="Game.controls.toggleAutoCruise()" class="hud-btn px-2.5 py-2 rounded-xl text-[11px] font-bold gap-1">
+            <span>⚡</span><span>Cruise</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- CENTER: Compact Gear (D/N/R), Handbrake (P), Speed & RPM -->
+      <div class="glass rounded-2xl px-2 py-1.5 sm:px-3.5 sm:py-2 pointer-events-auto flex flex-col sm:flex-row items-center gap-1.5 sm:gap-3 min-w-0 shrink">
+        <div class="flex items-center gap-1">
+          <button id="gear-D" onclick="Game.bus.setGear('D')" class="hud-btn active-green w-6 h-6 sm:w-7 sm:h-7 rounded-md font-num text-[10px] sm:text-xs font-black">D</button>
+          <button id="gear-N" onclick="Game.bus.setGear('N')" class="hud-btn w-6 h-6 sm:w-7 sm:h-7 rounded-md font-num text-[10px] sm:text-xs font-black">N</button>
+          <button id="gear-R" onclick="Game.bus.setGear('R')" class="hud-btn w-6 h-6 sm:w-7 sm:h-7 rounded-md font-num text-[10px] sm:text-xs font-black">R</button>
+          <button id="btn-handbrake" onclick="Game.bus.toggleHandbrake()" class="hud-btn w-6 h-6 sm:w-7 sm:h-7 rounded-md font-num text-[10px] sm:text-xs font-black" title="Handbrake">P</button>
+        </div>
+
+        <div class="text-center w-full sm:w-[86px]">
+          <div class="flex items-baseline justify-center gap-1">
+            <span id="hud-speed" class="font-num text-xl sm:text-2xl font-black text-white leading-none">0</span>
+            <span class="font-num text-[8px] sm:text-[9px] font-bold text-amber-300">km/h</span>
+          </div>
+          <div id="hud-gear-rpm" class="font-num text-[8px] sm:text-[9px] font-bold text-emerald-300 leading-tight">D1 • 750 RPM</div>
+          <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden mt-0.5 border border-white/10">
+            <div id="hud-rpm-bar" class="h-full bg-gradient-to-r from-emerald-500 via-amber-500 to-rose-500" style="width: 18%;"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT: Brake & Gas Pedals -->
+      <div id="pedals-zone" class="pointer-events-auto flex items-end gap-1.5 shrink-0">
+        <button id="pedal-brake" class="pedal pedal-brake rounded-2xl flex flex-col items-center justify-center text-rose-400 font-bold">
+          <span class="text-sm sm:text-base relative z-10">🛑</span>
+          <span class="text-[9px] sm:text-[10px] mt-0.5 relative z-10">ဘရိတ်</span>
+        </button>
+        <button id="pedal-gas" class="pedal pedal-gas rounded-2xl flex flex-col items-center justify-center text-emerald-400 font-bold">
+          <span class="text-base sm:text-lg relative z-10">▲</span>
+          <span class="text-[9px] sm:text-[10px] mt-0.5 relative z-10">လီဗာ</span>
+        </button>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- VIP EXPRESS 3D SIMULATOR + C++17 FIXED-TIMESTEP ENGINE    -->
+  <!-- ========================================================= -->
+  <script>
+    'use strict';
+
+    // =========================================================================
+    // 0. COMPLETE C++17 VEHICLE PHYSICS ENGINE SOURCE CODE
+    // =========================================================================
+    const CPP17_SOURCE = `// ============================================================================
+// MyanmarBusVehicleEngine.cpp — C++17 60Hz Fixed-Timestep Bus Physics Engine
+// Target: Unreal Engine 5 / Godot C++ GDExtension / Android NDK / iOS Metal
+// ============================================================================
+#include <cmath>
+#include <algorithm>
+#include <array>
+
+namespace MyanmarBusEngine {
+
+enum class GearMode { Drive, Neutral, Reverse };
+
+struct BusInput {
+    float steerInput    = 0.0f;  // -1.0 (Right) to +1.0 (Left)
+    float throttleInput = 0.0f;  //  0.0 to 1.0
+    float brakeInput    = 0.0f;  //  0.0 to 1.0
+    bool  handbrake     = false;
+    bool  engineOn      = true;
+    bool  doorOpen      = false;
+    bool  isWetRoad     = false;
+    GearMode gear       = GearMode::Drive;
+};
+
+struct BusSpecs {
+    float massKg          = 14800.0f;
+    float wheelbaseM      = 6.80f;
+    float wheelRadiusM    = 0.56f;
+    float maxSteerRad     = 0.52f;
+    float idleRPM         = 750.0f;
+    float redlineRPM      = 2600.0f;
+    float peakTorqueNm    = 1680.0f;
+    float finalDriveRatio = 3.45f;
+    float aeroDragCoeff   = 0.56f;
+    float rollingResist   = 0.015f;
+    float suspStiffness   = 48.0f;
+    float suspDamping     = 9.6f;
+    std::array<float, 6> gearRatios = { 5.20f, 3.40f, 2.25f, 1.55f, 1.12f, 0.84f };
+};
+
+class MyanmarBusPhysicsEngine {
+public:
+    BusSpecs specs;
+    float posX = 0.0f, posY = 0.0f, posZ = 0.0f;
+    float headingRad = 0.0f;
+    float velocityMS = 0.0f;
+    float steerAngleRad = 0.0f;
+    float wheelSpinRad = 0.0f;
+
+    int   autoGear = 1;
+    float engineRPM = 750.0f;
+    float currentTorqueNm = 0.0f;
+    float tireGrip = 1.0f;
+    float slipRatio = 0.0f;
+    float fuelPercent = 100.0f;
+    float engineTempC = 78.0f;
+
+    // 4-Wheel Spring-Damper Suspension Telemetry
+    float pitchRad = 0.0f, pitchVel = 0.0f;
+    float rollRad  = 0.0f, rollVel  = 0.0f;
+    float frontSuspCm = 0.0f, rearSuspCm = 0.0f;
+
+    float EvalDieselTorqueNm(float rpm) const {
+        if (rpm < specs.idleRPM) return 680.0f;
+        if (rpm >= specs.redlineRPM) return 0.0f;
+        float peakCenter = 1550.0f;
+        float spread = (rpm < peakCenter) ? 850.0f : 1150.0f;
+        float norm = (rpm - peakCenter) / spread;
+        return specs.peakTorqueNm * std::max(0.42f, 1.0f - norm * norm * 0.55f);
+    }
+
+    void FixedUpdate(float dt, const BusInput& in) {
+        tireGrip = in.isWetRoad ? 0.68f : 1.00f;
+        const bool canDrive = in.engineOn && !in.doorOpen && !in.handbrake && fuelPercent > 0.0f;
+
+        if (in.gear == GearMode::Drive) {
+            if (engineRPM > 2240.0f && autoGear < 6) autoGear++;
+            else if (engineRPM < 1100.0f && autoGear > 1) autoGear--;
+        } else {
+            autoGear = 1;
+        }
+
+        float ratio = (in.gear == GearMode::Reverse) ? 4.40f : specs.gearRatios[autoGear - 1];
+        float wheelRPM = (std::fabs(velocityMS) / (2.0f * 3.1415926f * specs.wheelRadiusM)) * 60.0f;
+        float coupledRPM = wheelRPM * ratio * specs.finalDriveRatio;
+
+        if (in.engineOn) {
+            float targetRPM = (in.gear == GearMode::Neutral || !canDrive)
+                ? (specs.idleRPM + in.throttleInput * 1650.0f)
+                : std::max(specs.idleRPM, coupledRPM + in.throttleInput * 260.0f);
+            targetRPM = std::clamp(targetRPM, specs.idleRPM, specs.redlineRPM);
+            engineRPM += (targetRPM - engineRPM) * std::min(1.0f, 8.5f * dt);
+            currentTorqueNm = (canDrive && in.gear != GearMode::Neutral)
+                ? EvalDieselTorqueNm(engineRPM) * in.throttleInput : 0.0f;
+        } else {
+            engineRPM += (0.0f - engineRPM) * std::min(1.0f, 5.0f * dt);
+            currentTorqueNm = 0.0f;
+        }
+
+        float driveForce = 0.0f;
+        if (canDrive && in.throttleInput > 0.01f && in.gear != GearMode::Neutral) {
+            float dir = (in.gear == GearMode::Drive) ? 1.0f : -1.0f;
+            float wheelTorque = currentTorqueNm * ratio * specs.finalDriveRatio;
+            driveForce = dir * (wheelTorque / specs.wheelRadiusM) * 0.65f;
+        }
+
+        float maxTraction = specs.massKg * 9.81f * 0.72f * tireGrip;
+        slipRatio = (maxTraction > 1.0f) ? std::max(0.0f, (std::fabs(driveForce) - maxTraction) / maxTraction) : 0.0f;
+        driveForce = std::clamp(driveForce, -maxTraction, maxTraction);
+
+        float brakeForce = in.handbrake ? (280000.0f * tireGrip) : (in.brakeInput * 255000.0f * tireGrip);
+        float aeroDrag = 0.5f * 1.225f * specs.aeroDragCoeff * 8.2f * velocityMS * std::fabs(velocityMS);
+        float rollDrag = specs.massKg * 9.81f * specs.rollingResist * (velocityMS > 0 ? 1.0f : (velocityMS < 0 ? -1.0f : 0.0f));
+
+        float netForce = driveForce - aeroDrag - rollDrag;
+        if (brakeForce > 0.0f) {
+            if (std::fabs(velocityMS) > 0.25f) netForce -= (velocityMS > 0 ? 1.0f : -1.0f) * brakeForce;
+            else { velocityMS = 0.0f; netForce = 0.0f; }
+        }
+
+        velocityMS = std::clamp(velocityMS + (netForce / specs.massKg) * dt, -9.2f, 34.5f);
+
+        float speedDamp = 1.0f / (1.0f + std::fabs(velocityMS) * 0.026f);
+        float targetSteer = std::clamp(in.steerInput, -1.0f, 1.0f) * specs.maxSteerRad * speedDamp;
+        steerAngleRad += (targetSteer - steerAngleRad) * std::min(1.0f, 9.2f * dt);
+
+        if (std::fabs(velocityMS) > 0.04f) {
+            headingRad += (velocityMS / specs.wheelbaseM) * std::tan(steerAngleRad) * dt;
+        }
+        posX += std::sin(headingRad) * velocityMS * dt;
+        posZ += std::cos(headingRad) * velocityMS * dt;
+        wheelSpinRad += (velocityMS * dt) / specs.wheelRadiusM;
+
+        float targetPitch = (in.brakeInput > 0.05f && velocityMS > 1.0f) ? 0.038f : (-in.throttleInput * 0.020f);
+        float targetRoll  = -steerAngleRad * std::min(std::fabs(velocityMS) / 18.0f, 1.0f) * 0.115f;
+        pitchVel += ((targetPitch - pitchRad) * specs.suspStiffness - pitchVel * specs.suspDamping) * dt;
+        pitchRad += pitchVel * dt;
+        rollVel  += ((targetRoll  - rollRad)  * specs.suspStiffness - rollVel  * specs.suspDamping) * dt;
+        rollRad  += rollVel  * dt;
+
+        frontSuspCm = pitchRad * 340.0f;
+        rearSuspCm  = -pitchRad * 340.0f;
+
+        if (in.engineOn) {
+            float load = in.throttleInput * (engineRPM / specs.redlineRPM);
+            fuelPercent = std::max(0.0f, fuelPercent - (0.0012f + load * 0.011f) * dt);
+            engineTempC += ((78.0f + load * 21.0f) - engineTempC) * std::min(1.0f, 0.35f * dt);
+        }
+    }
+};
+
+} // namespace MyanmarBusEngine`;
+
+    function highlightCpp(code) {
+      const esc = code.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      return esc
+        .replace(/(\/\/[^\n]*)/g, '<span class="cpp-cm">$1</span>')
+        .replace(/\b(namespace|enum|class|struct|public|const|return|if|else|float|int|bool|void)\b/g, '<span class="cpp-kw">$1</span>')
+        .replace(/\b(BusInput|BusSpecs|GearMode|MyanmarBusPhysicsEngine|std::array)\b/g, '<span class="cpp-ty">$1</span>')
+        .replace(/\b(\d+\.\d+f?|\d+)\b/g, '<span class="cpp-num">$1</span>');
+    }
+
+    // =========================================================================
+    // 1. MYANMAR CORRIDOR STOPS
+    // =========================================================================
+    const MYANMAR_STOPS = [
+      { id: 'yangon',    t: 0.00, my: 'ရန်ကုန် (အောင်မင်္ဂလာ)', en: 'Yangon Terminal',   mapX: 80,  mapY: 196, fare: 6000, fuel: true },
+      { id: 'mile115',   t: 0.16, my: '၁၁၅ မိုင် ရပ်နားစခန်း', en: '115 Mile Rest Stop', mapX: 83,  mapY: 166, fare: 4500, fuel: true },
+      { id: 'naypyidaw', t: 0.30, my: 'နေပြည်တော် ဘောဂသီရိ',   en: 'Naypyidaw Terminal', mapX: 84,  mapY: 138, fare: 7000, fuel: true },
+      { id: 'bagan',     t: 0.46, my: 'ပုဂံ ရှေးဟောင်းနယ်မြေ',  en: 'Bagan Heritage',     mapX: 62,  mapY: 118, fare: 8500, fuel: false },
+      { id: 'mandalay',  t: 0.62, my: 'မန္တလေး ကျွဲဆည်ကန်',    en: 'Mandalay Terminal',  mapX: 86,  mapY: 96,  fare: 7500, fuel: true },
+      { id: 'taunggyi',  t: 0.80, my: 'တောင်ကြီး (ရှမ်းတောင်)', en: 'Taunggyi Hills',     mapX: 118, mapY: 128, fare: 9000, fuel: true }
+    ];
+
+    // =========================================================================
+    // 2. 60Hz FIXED-TIMESTEP C++17 PHYSICS ENGINE
+    // =========================================================================
+    class MyanmarBusPhysicsEngine {
+      constructor() {
+        this.specs = {
+          massKg: 14800,
+          wheelbaseM: 6.80,
+          wheelRadiusM: 0.56,
+          maxSteerRad: 0.52,
+          idleRPM: 750,
+          redlineRPM: 2600,
+          peakTorqueNm: 1680,
+          finalDriveRatio: 3.45,
+          aeroDragCoeff: 0.56,
+          rollingResist: 0.015,
+          suspStiffness: 48.0,
+          suspDamping: 9.6,
+          gearRatios: [5.20, 3.40, 2.25, 1.55, 1.12, 0.84]
+        };
+
+        this.pos = new THREE.Vector3();
+        this.headingRad = 0;
+        this.velocityMS = 0;
+        this.prevVelocityMS = 0;
+        this.steerAngleRad = 0;
+        this.wheelSpinRad = 0;
+
+        this.autoGear = 1;
+        this.gearMode = 'D';
+        this.engineRPM = 750;
+        this.currentTorqueNm = 0;
+        this.tireGrip = 1.0;
+        this.slipRatio = 0.0;
+        this.fuelPercent = 100;
+        this.engineTempC = 78;
+
+        this.pitchRad = 0; this.pitchVel = 0;
+        this.rollRad = 0;  this.rollVel = 0;
+        this.frontSuspCm = 0; this.rearSuspCm = 0;
+      }
+
+      evalDieselTorqueNm(rpm) {
+        if (rpm < this.specs.idleRPM) return 680;
+        if (rpm >= this.specs.redlineRPM) return 0;
+        const peakCenter = 1550;
+        const spread = rpm < peakCenter ? 850 : 1150;
+        const norm = (rpm - peakCenter) / spread;
+        return this.specs.peakTorqueNm * Math.max(0.42, 1.0 - norm * norm * 0.55);
+      }
+
+      fixedUpdate(dt, input, isWetRoad) {
+        this.prevVelocityMS = this.velocityMS;
+        this.tireGrip = isWetRoad ? 0.68 : 1.0;
+        const canDrive = input.engineOn && !input.doorOpen && !input.handbrake && this.fuelPercent > 0;
+
+        if (this.gearMode === 'D') {
+          if (this.engineRPM > 2240 && this.autoGear < 6) this.autoGear++;
+          else if (this.engineRPM < 1100 && this.autoGear > 1) this.autoGear--;
+        } else {
+          this.autoGear = 1;
+        }
+
+        const ratio = this.gearMode === 'R' ? 4.40 : this.specs.gearRatios[this.autoGear - 1];
+        const wheelRPM = (Math.abs(this.velocityMS) / (2 * Math.PI * this.specs.wheelRadiusM)) * 60;
+        const coupledRPM = wheelRPM * ratio * this.specs.finalDriveRatio;
+
+        if (input.engineOn) {
+          let targetRPM = (this.gearMode === 'N' || !canDrive)
+            ? (this.specs.idleRPM + input.throttle * 1650)
+            : Math.max(this.specs.idleRPM, coupledRPM + input.throttle * 260);
+          targetRPM = Math.max(this.specs.idleRPM, Math.min(this.specs.redlineRPM, targetRPM));
+          this.engineRPM += (targetRPM - this.engineRPM) * Math.min(1, 8.5 * dt);
+          this.currentTorqueNm = (canDrive && this.gearMode !== 'N')
+            ? this.evalDieselTorqueNm(this.engineRPM) * input.throttle : 0;
+        } else {
+          this.engineRPM += (0 - this.engineRPM) * Math.min(1, 5.0 * dt);
+          this.currentTorqueNm = 0;
+        }
+
+        let driveForce = 0;
+        if (canDrive && input.throttle > 0.01 && this.gearMode !== 'N') {
+          const dir = this.gearMode === 'D' ? 1 : -1;
+          const wheelTorque = this.currentTorqueNm * ratio * this.specs.finalDriveRatio;
+          driveForce = dir * (wheelTorque / this.specs.wheelRadiusM) * 0.65;
+        }
+
+        const maxTraction = this.specs.massKg * 9.81 * 0.72 * this.tireGrip;
+        this.slipRatio = maxTraction > 1 ? Math.max(0, (Math.abs(driveForce) - maxTraction) / maxTraction) : 0;
+        driveForce = Math.max(-maxTraction, Math.min(maxTraction, driveForce));
+
+        const brakeForce = input.handbrake ? (280000 * this.tireGrip) : (input.brake * 255000 * this.tireGrip);
+        const aeroDrag = 0.5 * 1.225 * this.specs.aeroDragCoeff * 8.2 * this.velocityMS * Math.abs(this.velocityMS);
+        const rollDrag = this.specs.massKg * 9.81 * this.specs.rollingResist * Math.sign(this.velocityMS);
+        const engBrake = (input.throttle < 0.05 && this.gearMode !== 'N' && Math.abs(this.velocityMS) > 0.5)
+          ? Math.sign(this.velocityMS) * (this.engineRPM * 4.0) : 0;
+
+        let netForce = driveForce - aeroDrag - rollDrag - engBrake;
+        if (brakeForce > 0) {
+          if (Math.abs(this.velocityMS) > 0.25) netForce -= Math.sign(this.velocityMS) * brakeForce;
+          else { this.velocityMS = 0; netForce = 0; }
+        }
+
+        this.velocityMS = Math.max(-9.2, Math.min(34.5, this.velocityMS + (netForce / this.specs.massKg) * dt));
+
+        // Ackermann Steering
+        const speedDamp = 1.0 / (1.0 + Math.abs(this.velocityMS) * 0.026);
+        const targetSteer = Math.max(-1, Math.min(1, input.steer)) * this.specs.maxSteerRad * speedDamp;
+        this.steerAngleRad += (targetSteer - this.steerAngleRad) * Math.min(1, 9.2 * dt);
+
+        if (Math.abs(this.velocityMS) > 0.04) {
+          this.headingRad += (this.velocityMS / this.specs.wheelbaseM) * Math.tan(this.steerAngleRad) * dt;
+        }
+        this.pos.x += Math.sin(this.headingRad) * this.velocityMS * dt;
+        this.pos.z += Math.cos(this.headingRad) * this.velocityMS * dt;
+        this.wheelSpinRad += (this.velocityMS * dt) / this.specs.wheelRadiusM;
+
+        // 4-Wheel Spring-Damper Suspension
+        const targetPitch = (input.brake > 0.05 && this.velocityMS > 1.0)
+          ? 0.038 * input.brake : (-input.throttle * 0.020 * (this.gearMode === 'D' ? 1 : -1));
+        const targetRoll = -this.steerAngleRad * Math.min(Math.abs(this.velocityMS) / 18, 1) * 0.115;
+
+        this.pitchVel += ((targetPitch - this.pitchRad) * this.specs.suspStiffness - this.pitchVel * this.specs.suspDamping) * dt;
+        this.pitchRad += this.pitchVel * dt;
+        this.rollVel  += ((targetRoll  - this.rollRad)  * this.specs.suspStiffness - this.rollVel  * this.specs.suspDamping) * dt;
+        this.rollRad  += this.rollVel  * dt;
+
+        this.frontSuspCm = this.pitchRad * 340;
+        this.rearSuspCm  = -this.pitchRad * 340;
+
+        if (input.engineOn) {
+          const load = input.throttle * (this.engineRPM / this.specs.redlineRPM);
+          this.fuelPercent = Math.max(0, this.fuelPercent - (0.0012 + load * 0.011) * dt);
+          this.engineTempC += ((78 + load * 21) - this.engineTempC) * Math.min(1, 0.35 * dt);
+        } else {
+          this.engineTempC += (34 - this.engineTempC) * Math.min(1, 0.15 * dt);
+        }
+      }
+    }
+
+    // =========================================================================
+    // 3. HIGH-RESOLUTION PROCEDURAL PBR TEXTURE FACTORY (100% MOBILE SAFE)
+    // =========================================================================
+    class PBRTextures {
+      static createAsphalt() {
+        const w = 512, h = 512;
+        const diffC = document.createElement('canvas'); diffC.width = w; diffC.height = h;
+        const bumpC = document.createElement('canvas'); bumpC.width = w; bumpC.height = h;
+        const d = diffC.getContext('2d'), b = bumpC.getContext('2d');
+
+        // Dusty gravel shoulders + weathered charcoal asphalt
+        d.fillStyle = '#5c5446'; d.fillRect(0, 0, w, h);
+        d.fillStyle = '#383b3e'; d.fillRect(24, 0, w - 48, h);
+        b.fillStyle = '#808080'; b.fillRect(0, 0, w, h);
+
+        // Dark rubber tire tracks in both lanes
+        const tr = d.createLinearGradient(0, 0, w, 0);
+        tr.addColorStop(0.00, 'rgba(0,0,0,0)');
+        tr.addColorStop(0.22, 'rgba(12,14,16,0.34)');
+        tr.addColorStop(0.35, 'rgba(12,14,16,0.34)');
+        tr.addColorStop(0.50, 'rgba(0,0,0,0)');
+        tr.addColorStop(0.65, 'rgba(12,14,16,0.34)');
+        tr.addColorStop(0.78, 'rgba(12,14,16,0.34)');
+        tr.addColorStop(1.00, 'rgba(0,0,0,0)');
+        d.fillStyle = tr; d.fillRect(24, 0, w - 48, h);
+
+        // Fine stone aggregate grain
+        for (let i = 0; i < 9500; i++) {
+          const x = Math.random() * w, y = Math.random() * h;
+          const v = 44 + Math.floor(Math.random() * 32);
+          d.fillStyle = `rgb(${v},${v + 1},${v + 2})`; d.fillRect(x, y, 2, 2);
+          const bv = 85 + Math.floor(Math.random() * 90);
+          b.fillStyle = `rgb(${bv},${bv},${bv})`; b.fillRect(x, y, 2, 2);
+        }
+
+        // Subtle weathered tar cracks
+        d.strokeStyle = 'rgba(18,20,22,0.52)'; d.lineWidth = 1.5;
+        b.strokeStyle = 'rgba(28,28,28,0.7)';  b.lineWidth = 2.0;
+        for (let i = 0; i < 6; i++) {
+          let x = 52 + Math.random() * (w - 104), y = Math.random() * h;
+          d.beginPath(); b.beginPath(); d.moveTo(x, y); b.moveTo(x, y);
+          for (let s = 0; s < 5; s++) {
+            x += (Math.random() - 0.5) * 30; y += 20 + Math.random() * 12;
+            d.lineTo(x, y); b.lineTo(x, y);
+          }
+          d.stroke(); b.stroke();
+        }
+
+        // Weathered yellow shoulder lines
+        d.fillStyle = 'rgba(216, 174, 72, 0.85)';
+        d.fillRect(30, 0, 8, h);
+        d.fillRect(w - 38, 0, 8, h);
+
+        // Realistic white dashed lane & double center lines
+        d.fillStyle = 'rgba(226, 228, 224, 0.82)';
+        for (let y = 0; y < h; y += 128) {
+          d.fillRect(248, y + 12, 5, 86);
+          d.fillRect(259, y + 12, 5, 86);
+          d.fillRect(142, y + 26, 5, 50);
+          d.fillRect(365, y + 26, 5, 50);
+        }
+
+        const map = new THREE.CanvasTexture(diffC);
+        const bumpMap = new THREE.CanvasTexture(bumpC);
+        [map, bumpMap].forEach(t => {
+          t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.RepeatWrapping;
+          t.repeat.set(1, 145); t.anisotropy = 8;
+        });
+        map.encoding = THREE.sRGBEncoding;
+        return { map, bumpMap };
+      }
+
+      static createTerrain() {
+        const w = 512, h = 512;
+        const c = document.createElement('canvas'); c.width = w; c.height = h;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#c8c4b8'; ctx.fillRect(0, 0, w, h);
+        for (let i = 0; i < 360; i++) {
+          const x = Math.random() * w, y = Math.random() * h, rad = 8 + Math.random() * 24;
+          const v = 165 + Math.floor(Math.random() * 50);
+          ctx.fillStyle = `rgba(${v},${v - 4},${v - 10},0.22)`;
+          ctx.beginPath(); ctx.arc(x, y, rad, 0, Math.PI * 2); ctx.fill();
+        }
+        for (let i = 0; i < 6000; i++) {
+          const v = 155 + Math.floor(Math.random() * 75);
+          ctx.fillStyle = `rgb(${v},${v},${v})`; ctx.fillRect(Math.random() * w, Math.random() * h, 2, 2);
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(60, 60); tex.encoding = THREE.sRGBEncoding;
+        return tex;
+      }
+
+      static createFoliageAlpha() {
+        const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+        const ctx = c.getContext('2d');
+        ctx.clearRect(0, 0, 256, 256);
+        const tones = ['#23301e', '#2d3d26', '#38482f', '#425034', '#1c2618'];
+        for (let i = 0; i < 160; i++) {
+          const a = Math.random() * Math.PI * 2, rad = Math.random() * 92;
+          ctx.fillStyle = tones[i % tones.length];
+          ctx.beginPath();
+          ctx.ellipse(128 + Math.cos(a) * rad, 128 + Math.sin(a) * rad, 10 + Math.random() * 13, 6 + Math.random() * 9, Math.random() * Math.PI, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.encoding = THREE.sRGBEncoding;
+        return tex;
+      }
+
+      // High-Res 1024x512 VIP Express Side Livery ("MYANMAR VIP EXPRESS" / "ရွှေမန္တလာ VIP")
+      static createVIPCoachLivery() {
+        const w = 1024, h = 512;
+        const c = document.createElement('canvas'); c.width = w; c.height = h;
+        const ctx = c.getContext('2d');
+
+        // Upper Deep Metallic Pearl-White
+        const gPearl = ctx.createLinearGradient(0, 0, 0, 260);
+        gPearl.addColorStop(0.0, '#f3f1eb');
+        gPearl.addColorStop(0.6, '#e5e2d9');
+        gPearl.addColorStop(1.0, '#d5d1c6');
+        ctx.fillStyle = gPearl; ctx.fillRect(0, 0, w, 290);
+
+        // Lower Royal Burgundy Skirt
+        const gBurg = ctx.createLinearGradient(0, 260, 0, h);
+        gBurg.addColorStop(0.0, '#6b1627');
+        gBurg.addColorStop(0.55, '#4e0f1c');
+        gBurg.addColorStop(1.0, '#300911');
+        ctx.fillStyle = gBurg; ctx.fillRect(0, 260, w, h - 260);
+
+        // Sweeping Gold & Crimson Dynamic Ribbon
+        const gGold = ctx.createLinearGradient(0, 180, w, 300);
+        gGold.addColorStop(0.0, '#b99043');
+        gGold.addColorStop(0.5, '#e8ca7a');
+        gGold.addColorStop(1.0, '#a37b31');
+        ctx.fillStyle = gGold;
+        ctx.beginPath();
+        ctx.moveTo(0, 268);
+        ctx.bezierCurveTo(280, 255, 650, 200, w, 175);
+        ctx.lineTo(w, 240);
+        ctx.bezierCurveTo(640, 260, 290, 292, 0, 302);
+        ctx.closePath();
+        ctx.fill();
+
+        // Secondary Thin Gold Pinstripe
+        ctx.strokeStyle = '#f3d98b';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(0, 314);
+        ctx.bezierCurveTo(300, 302, 650, 270, w, 254);
+        ctx.stroke();
+
+        // Luggage Compartment Panel Seams, Latches & Side Engine Vents
+        ctx.strokeStyle = 'rgba(0, 0, 0, 0.45)';
+        ctx.lineWidth = 3;
+        for (let x = 220; x <= 710; x += 125) {
+          ctx.strokeRect(x, 326, 118, 148);
+          ctx.fillStyle = '#181c22';
+          ctx.fillRect(x + 48, 434, 24, 9); // Flush handle
+          ctx.fillStyle = '#9ca3af';
+          ctx.fillRect(x + 54, 436, 12, 4);
+        }
+
+        // Rear Side Cooling Louver Vents
+        ctx.fillStyle = '#14171c';
+        for (let vy = 320; vy <= 450; vy += 14) {
+          ctx.fillRect(46, vy, 122, 6);
+        }
+
+        // Lettering: "ရွှေမန္တလာ VIP" & "MYANMAR VIP EXPRESS"
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#5c1220';
+        ctx.font = '700 54px "Noto Sans Myanmar", sans-serif';
+        ctx.fillText('ရွှေမန္တလာ VIP', 525, 118);
+
+        ctx.fillStyle = '#1e2430';
+        ctx.font = '900 32px Inter, sans-serif';
+        ctx.fillText('MYANMAR VIP EXPRESS', 525, 168);
+
+        // Small VIP Badge near front
+        ctx.fillStyle = '#b99043';
+        ctx.font = '800 22px Inter, sans-serif';
+        ctx.fillText('2+1 SCANIA TOURING', 840, 108);
+
+        const tex = new THREE.CanvasTexture(c);
+        tex.encoding = THREE.sRGBEncoding;
+        tex.anisotropy = 4;
+        return tex;
+      }
+
+      static createTireTread() {
+        const c = document.createElement('canvas'); c.width = 128; c.height = 256;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#1b1d20'; ctx.fillRect(0, 0, 128, 256);
+        ctx.fillStyle = '#101113';
+        for (let y = 0; y < 256; y += 16) {
+          ctx.fillRect(8, y, 22, 8);
+          ctx.fillRect(40, y + 6, 48, 8);
+          ctx.fillRect(98, y, 22, 8);
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(1, 3);
+        return tex;
+      }
+
+      static createMyanmarGantrySign(line1, line2, bg = '#1b5e3a') {
+        const c = document.createElement('canvas'); c.width = 768; c.height = 192;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = bg; ctx.fillRect(0, 0, 768, 192);
+        ctx.strokeStyle = '#e5e7eb'; ctx.lineWidth = 8; ctx.strokeRect(10, 10, 748, 172);
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#f8fafc'; ctx.font = '700 38px "Noto Sans Myanmar", sans-serif';
+        ctx.fillText(line1, 384, 82);
+        ctx.fillStyle = '#e2e8f0'; ctx.font = '700 26px "Noto Sans Myanmar", Inter, sans-serif';
+        ctx.fillText(line2, 384, 142);
+        const tex = new THREE.CanvasTexture(c);
+        tex.encoding = THREE.sRGBEncoding;
+        return tex;
+      }
+
+      static createLicensePlate(plate) {
+        const c = document.createElement('canvas'); c.width = 256; c.height = 76;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#991b1b'; ctx.fillRect(0, 0, 256, 76);
+        ctx.strokeStyle = '#f1f5f9'; ctx.lineWidth = 5; ctx.strokeRect(4, 4, 248, 68);
+        ctx.fillStyle = '#ffffff'; ctx.font = '800 30px Inter, sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText(plate, 128, 49);
+        const tex = new THREE.CanvasTexture(c);
+        tex.encoding = THREE.sRGBEncoding;
+        return tex;
+      }
+
+      static createDestLED(text) {
+        const c = document.createElement('canvas'); c.width = 512; c.height = 80;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#090b0f'; ctx.fillRect(0, 0, 512, 80);
+        ctx.fillStyle = '#f59e0b'; ctx.font = '800 36px Inter, sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText(text, 256, 54);
+        const tex = new THREE.CanvasTexture(c);
+        tex.encoding = THREE.sRGBEncoding;
+        return tex;
+      }
+
+      static createCockpitDash() {
+        const c = document.createElement('canvas'); c.width = 512; c.height = 176;
+        const ctx = c.getContext('2d');
+        const tex = new THREE.CanvasTexture(c);
+        tex.encoding = THREE.sRGBEncoding;
+        return { canvas: c, ctx, tex };
+      }
+    }
+
+    // =========================================================================
+    // 4. WEB AUDIO SYNTHESIZER (DIESEL RUMBLE, TURBO, AIR BRAKE, HORN, RAIN)
+    // =========================================================================
+    class RealisticAudioEngine {
+      constructor() {
+        this.ctx = null;
+        this.muted = false;
+        this.ready = false;
+        this.lastBlinker = 0;
+      }
+
+      init() {
+        if (this.ready) {
+          if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+          return;
+        }
+        try {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          this.ctx = new AC();
+
+          this.engOsc = this.ctx.createOscillator();
+          this.engOsc.type = 'sawtooth'; this.engOsc.frequency.value = 36;
+          this.subOsc = this.ctx.createOscillator();
+          this.subOsc.type = 'triangle'; this.subOsc.frequency.value = 18;
+
+          this.engFilt = this.ctx.createBiquadFilter();
+          this.engFilt.type = 'lowpass'; this.engFilt.frequency.value = 145;
+          this.engGain = this.ctx.createGain(); this.engGain.gain.value = 0;
+
+          this.engOsc.connect(this.engFilt);
+          this.subOsc.connect(this.engFilt);
+          this.engFilt.connect(this.engGain);
+          this.engGain.connect(this.ctx.destination);
+
+          this.turboOsc = this.ctx.createOscillator();
+          this.turboOsc.type = 'sine'; this.turboOsc.frequency.value = 1050;
+          this.turboGain = this.ctx.createGain(); this.turboGain.gain.value = 0;
+          this.turboOsc.connect(this.turboGain);
+          this.turboGain.connect(this.ctx.destination);
+
+          this.engOsc.start(); this.subOsc.start(); this.turboOsc.start();
+
+          // Rain Ambience Loop
+          const len = this.ctx.sampleRate * 2;
+          const rBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+          const ch = rBuf.getChannelData(0);
+          for (let i = 0; i < len; i++) ch[i] = Math.random() * 2 - 1;
+          const rSrc = this.ctx.createBufferSource(); rSrc.buffer = rBuf; rSrc.loop = true;
+          const rFilt = this.ctx.createBiquadFilter(); rFilt.type = 'bandpass'; rFilt.frequency.value = 1250; rFilt.Q.value = 0.6;
+          this.rainGain = this.ctx.createGain(); this.rainGain.gain.value = 0;
+          rSrc.connect(rFilt); rFilt.connect(this.rainGain); this.rainGain.connect(this.ctx.destination);
+          rSrc.start();
+
+          this.ready = true;
+        } catch (e) {}
+      }
+
+      update(rpm, throttle, engineOn, isRain) {
+        if (!this.ready || !this.ctx) return;
+        const t = this.ctx.currentTime;
+        if (this.muted || !engineOn) {
+          this.engGain.gain.setTargetAtTime(0, t, 0.12);
+          this.turboGain.gain.setTargetAtTime(0, t, 0.12);
+          this.rainGain.gain.setTargetAtTime(this.muted || !isRain ? 0 : 0.055, t, 0.25);
+          return;
+        }
+        const norm = Math.max(0, Math.min(1, (rpm - 700) / 1900));
+        const freq = 34 + norm * 76;
+        this.engOsc.frequency.setTargetAtTime(freq, t, 0.06);
+        this.subOsc.frequency.setTargetAtTime(freq * 0.5, t, 0.06);
+        this.engFilt.frequency.setTargetAtTime(135 + norm * 450, t, 0.08);
+        this.engGain.gain.setTargetAtTime(0.036 + norm * 0.048, t, 0.08);
+
+        const turboLvl = throttle > 0.25 && norm > 0.32 ? (norm - 0.3) * 0.014 : 0;
+        this.turboOsc.frequency.setTargetAtTime(980 + norm * 1400, t, 0.1);
+        this.turboGain.gain.setTargetAtTime(turboLvl, t, 0.12);
+
+        this.rainGain.gain.setTargetAtTime(isRain ? 0.058 : 0, t, 0.25);
+      }
+
+      playExpressAirHorn() {
+        this.init();
+        if (!this.ready || this.muted) return;
+        const t = this.ctx.currentTime;
+        [293.66, 369.99].forEach(f => {
+          const osc = this.ctx.createOscillator(), filt = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
+          osc.type = 'sawtooth'; osc.frequency.setValueAtTime(f, t);
+          filt.type = 'bandpass'; filt.frequency.value = 880;
+          g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(0.11, t + 0.035);
+          g.gain.setValueAtTime(0.11, t + 0.38); g.gain.exponentialRampToValueAtTime(0.001, t + 0.56);
+          osc.connect(filt); filt.connect(g); g.connect(this.ctx.destination);
+          osc.start(t); osc.stop(t + 0.58);
+        });
+      }
+
+      playAirBrakeHiss(dur = 0.42, freq = 1850, vol = 0.075) {
+        if (!this.ready || this.muted) return;
+        const buf = this.ctx.createBuffer(1, this.ctx.sampleRate * dur, this.ctx.sampleRate);
+        const ch = buf.getChannelData(0);
+        for (let i = 0; i < ch.length; i++) ch[i] = Math.random() * 2 - 1;
+        const src = this.ctx.createBufferSource(); src.buffer = buf;
+        const hp = this.ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = freq;
+        const g = this.ctx.createGain(); const t = this.ctx.currentTime;
+        g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        src.connect(hp); hp.connect(g); g.connect(this.ctx.destination);
+        src.start(t);
+      }
+
+      playBlinkerTick() {
+        if (!this.ready || this.muted) return;
+        const now = performance.now();
+        if (now - this.lastBlinker < 420) return;
+        this.lastBlinker = now;
+        const t = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator(), g = this.ctx.createGain();
+        osc.type = 'square'; osc.frequency.setValueAtTime(860, t); osc.frequency.exponentialRampToValueAtTime(290, t + 0.02);
+        g.gain.setValueAtTime(0.028, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.024);
+        osc.connect(g); g.connect(this.ctx.destination);
+        osc.start(t); osc.stop(t + 0.028);
+      }
+
+      playChime() {
+        if (!this.ready || this.muted) return;
+        const t = this.ctx.currentTime;
+        [587.33, 880].forEach((f, i) => {
+          const osc = this.ctx.createOscillator(), g = this.ctx.createGain();
+          osc.type = 'sine'; osc.frequency.setValueAtTime(f, t + i * 0.13);
+          g.gain.setValueAtTime(0.001, t + i * 0.13); g.gain.linearRampToValueAtTime(0.11, t + i * 0.13 + 0.02);
+          g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.13 + 0.35);
+          osc.connect(g); g.connect(this.ctx.destination);
+          osc.start(t + i * 0.13); osc.stop(t + i * 0.13 + 0.38);
+        });
+      }
+
+      playBump() {
+        if (!this.ready || this.muted) return;
+        const t = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator(), g = this.ctx.createGain();
+        osc.type = 'triangle'; osc.frequency.setValueAtTime(98, t); osc.frequency.exponentialRampToValueAtTime(30, t + 0.18);
+        g.gain.setValueAtTime(0.16, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+        osc.connect(g); g.connect(this.ctx.destination);
+        osc.start(t); osc.stop(t + 0.22);
+      }
+    }
+
+    // =========================================================================
+    // 5. CONTROL MANAGER (WHEEL / GYROSCOPE / TOUCH-DRAG / KEYBOARD)
+    // =========================================================================
+    class ControlManager {
+      constructor(viewportEl, onFirstInteraction) {
+        this.mode = 'wheel';
+        this.steer = 0; this.throttle = 0; this.brake = 0;
+        this.onFirstInteraction = onFirstInteraction;
+
+        this.wheelActive = false; this.wheelTouchId = null;
+        this.wheelAngleRad = 0; this.wheelLastPtrAngle = 0;
+        this.wheelEl = document.getElementById('steering-wheel-wrap');
+        this.wheelSvg = document.getElementById('steering-wheel-svg');
+
+        this.gasPressed = false; this.brakePressed = false;
+        this.gyroRaw = 0; this.gyroOffset = 0; this.gyroSensitivity = 1.25;
+
+        this.dragActive = false; this.dragTouchId = null;
+        this.dragOrigin = { x: 0, y: 0 }; this.dragCurrent = { x: 0, y: 0 };
+        this.autoCruise = false;
+        this.dragRing = document.getElementById('drag-ring');
+        this.dragKnob = document.getElementById('drag-knob');
+
+        this.keys = { up: false, down: false, left: false, right: false, space: false };
+
+        this._bindWheel();
+        this._bindPedals();
+        this._bindGyro();
+        this._bindDrag(viewportEl);
+        this._bindKeyboard();
+      }
+
+      setMode(m) {
+        this.mode = m;
+        document.getElementById('ctrl-wheel-zone').classList.toggle('hidden', m !== 'wheel');
+        document.getElementById('ctrl-gyro-zone').classList.toggle('hidden', m !== 'gyro');
+        document.getElementById('ctrl-drag-zone').classList.toggle('hidden', m !== 'drag');
+        document.getElementById('pedals-zone').classList.toggle('hidden', m === 'drag');
+        const icons = { wheel: '🎡', gyro: '📱', drag: '👆' };
+        document.getElementById('btn-ctrl-quick').textContent = icons[m];
+        if (m === 'gyro') this.calibrateGyro();
+      }
+
+      _bindWheel() {
+        const getAng = (cx, cy) => {
+          const r = this.wheelEl.getBoundingClientRect();
+          return Math.atan2(cy - (r.top + r.height / 2), cx - (r.left + r.width / 2));
+        };
+        const start = (cx, cy, id) => {
+          this.onFirstInteraction();
+          this.wheelActive = true; this.wheelTouchId = id; this.wheelLastPtrAngle = getAng(cx, cy);
+        };
+        const move = (cx, cy) => {
+          const ang = getAng(cx, cy);
+          let d = ang - this.wheelLastPtrAngle;
+          if (d > Math.PI) d -= Math.PI * 2;
+          if (d < -Math.PI) d += Math.PI * 2;
+          this.wheelLastPtrAngle = ang;
+          this.wheelAngleRad = Math.max(-2.35, Math.min(2.35, this.wheelAngleRad + d));
+        };
+
+        this.wheelEl.addEventListener('touchstart', (e) => {
+          e.stopPropagation();
+          if (this.wheelActive) return;
+          const t = e.changedTouches[0]; start(t.clientX, t.clientY, t.identifier);
+        }, { passive: true });
+        window.addEventListener('touchmove', (e) => {
+          if (!this.wheelActive || this.wheelTouchId === null) return;
+          for (let i = 0; i < e.changedTouches.length; i++) {
+            const t = e.changedTouches[i];
+            if (t.identifier === this.wheelTouchId) { move(t.clientX, t.clientY); break; }
+          }
+        }, { passive: true });
+        const endT = (e) => {
+          if (!this.wheelActive || this.wheelTouchId === null) return;
+          for (let i = 0; i < e.changedTouches.length; i++) {
+            if (e.changedTouches[i].identifier === this.wheelTouchId) { this.wheelActive = false; this.wheelTouchId = null; break; }
+          }
+        };
+        window.addEventListener('touchend', endT, { passive: true });
+        window.addEventListener('touchcancel', endT, { passive: true });
+
+        this.wheelEl.addEventListener('mousedown', (e) => { e.stopPropagation(); start(e.clientX, e.clientY, 'mouse'); });
+        window.addEventListener('mousemove', (e) => { if (this.wheelActive && this.wheelTouchId === 'mouse') move(e.clientX, e.clientY); });
+        window.addEventListener('mouseup', () => { if (this.wheelTouchId === 'mouse') { this.wheelActive = false; this.wheelTouchId = null; } });
+      }
+
+      _bindPedals() {
+        const bind = (id, prop, cls) => {
+          const el = document.getElementById(id);
+          const on = (e) => { e.preventDefault(); e.stopPropagation(); this.onFirstInteraction(); this[prop] = true; el.classList.add(cls); };
+          const off = (e) => { e.preventDefault(); this[prop] = false; el.classList.remove(cls); };
+          el.addEventListener('touchstart', on, { passive: false });
+          el.addEventListener('touchend', off, { passive: false });
+          el.addEventListener('touchcancel', off, { passive: false });
+          el.addEventListener('mousedown', on);
+          el.addEventListener('mouseup', off);
+          el.addEventListener('mouseleave', off);
+        };
+        bind('pedal-gas', 'gasPressed', 'pressed-gas');
+        bind('pedal-brake', 'brakePressed', 'pressed-brake');
+      }
+
+      _bindGyro() {
+        window.addEventListener('deviceorientation', (e) => {
+          if (e.gamma === null && e.beta === null) return;
+          const isLand = window.innerWidth > window.innerHeight;
+          const ang = (screen.orientation && typeof screen.orientation.angle === 'number')
+            ? screen.orientation.angle : (typeof window.orientation === 'number' ? window.orientation : 0);
+          this.gyroRaw = isLand ? ((ang === -90 || ang === 270) ? -(e.beta || 0) : (e.beta || 0)) : (e.gamma || 0);
+        });
+      }
+
+      async requestGyroPermission() {
+        this.onFirstInteraction();
+        if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+          try {
+            const res = await DeviceOrientationEvent.requestPermission();
+            if (res === 'granted') { this.calibrateGyro(); Game.showToast('📱 Gyroscope ဖွင့်ပြီးပါပြီ!'); }
+            else Game.showToast('⚠️ Gyroscope ခွင့်ပြုချက် မရရှိပါ');
+          } catch (e) { Game.showToast('⚠️ HTTPS လိုအပ်နိုင်ပါသည်'); }
+        } else {
+          this.calibrateGyro();
+          Game.showToast('📱 Gyroscope အသင့်ဖြစ်ပါပြီ');
+        }
+      }
+
+      calibrateGyro() { this.gyroOffset = this.gyroRaw; }
+
+      toggleAutoCruise() {
+        this.onFirstInteraction();
+        this.autoCruise = !this.autoCruise;
+        document.getElementById('btn-autocruise').classList.toggle('active', this.autoCruise);
+        Game.showToast(this.autoCruise ? '⚡ Auto-Cruise ဖွင့်ပြီး' : '⚡ Auto-Cruise ပိတ်ပြီး');
+      }
+
+      _bindDrag(dom) {
+        const show = () => {
+          this.dragRing.style.display = 'block';
+          this.dragRing.style.left = `${this.dragOrigin.x}px`; this.dragRing.style.top = `${this.dragOrigin.y}px`;
+          const dx = this.dragCurrent.x - this.dragOrigin.x, dy = this.dragCurrent.y - this.dragOrigin.y;
+          const d = Math.hypot(dx, dy), maxR = 44;
+          this.dragKnob.style.display = 'block';
+          this.dragKnob.style.left = `${d > maxR ? this.dragOrigin.x + (dx / d) * maxR : this.dragCurrent.x}px`;
+          this.dragKnob.style.top = `${d > maxR ? this.dragOrigin.y + (dy / d) * maxR : this.dragCurrent.y}px`;
+        };
+        const hide = () => { this.dragRing.style.display = 'none'; this.dragKnob.style.display = 'none'; };
+
+        dom.addEventListener('touchstart', (e) => {
+          this.onFirstInteraction();
+          if (this.mode !== 'drag' || this.dragActive) return;
+          const t = e.changedTouches[0];
+          this.dragActive = true; this.dragTouchId = t.identifier;
+          this.dragOrigin = { x: t.clientX, y: t.clientY }; this.dragCurrent = { x: t.clientX, y: t.clientY };
+          show();
+        }, { passive: true });
+        dom.addEventListener('touchmove', (e) => {
+          if (this.mode !== 'drag' || !this.dragActive) return;
+          for (let i = 0; i < e.changedTouches.length; i++) {
+            const t = e.changedTouches[i];
+            if (t.identifier === this.dragTouchId) { this.dragCurrent = { x: t.clientX, y: t.clientY }; show(); break; }
+          }
+        }, { passive: true });
+        const end = (e) => {
+          if (!this.dragActive) return;
+          for (let i = 0; i < e.changedTouches.length; i++) {
+            if (e.changedTouches[i].identifier === this.dragTouchId) { this.dragActive = false; this.dragTouchId = null; hide(); break; }
+          }
+        };
+        dom.addEventListener('touchend', end, { passive: true });
+        dom.addEventListener('touchcancel', end, { passive: true });
+      }
+
+      _bindKeyboard() {
+        window.addEventListener('keydown', (e) => {
+          if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+          this.onFirstInteraction();
+          const k = e.key.toLowerCase();
+          if (k === 'w' || e.key === 'ArrowUp') this.keys.up = true;
+          if (k === 's' || e.key === 'ArrowDown') this.keys.down = true;
+          if (k === 'a' || e.key === 'ArrowLeft') this.keys.left = true;
+          if (k === 'd' || e.key === 'ArrowRight') this.keys.right = true;
+          if (e.code === 'Space') { this.keys.space = true; e.preventDefault(); }
+        });
+        window.addEventListener('keyup', (e) => {
+          const k = e.key.toLowerCase();
+          if (k === 'w' || e.key === 'ArrowUp') this.keys.up = false;
+          if (k === 's' || e.key === 'ArrowDown') this.keys.down = false;
+          if (k === 'a' || e.key === 'ArrowLeft') this.keys.left = false;
+          if (k === 'd' || e.key === 'ArrowRight') this.keys.right = false;
+          if (e.code === 'Space') this.keys.space = false;
+        });
+      }
+
+      update(dt) {
+        let s = 0, th = 0, br = 0;
+        if (this.mode === 'wheel') {
+          if (!this.wheelActive) {
+            this.wheelAngleRad += (0 - this.wheelAngleRad) * Math.min(1, 7.5 * dt);
+            if (Math.abs(this.wheelAngleRad) < 0.01) this.wheelAngleRad = 0;
+          }
+          if (this.keys.left) this.wheelAngleRad = Math.max(-2.35, this.wheelAngleRad - 5.5 * dt);
+          if (this.keys.right) this.wheelAngleRad = Math.min(2.35, this.wheelAngleRad + 5.5 * dt);
+          s = -this.wheelAngleRad / 2.35;
+          this.wheelSvg.style.transform = `rotate(${(this.wheelAngleRad * 57.2958).toFixed(1)}deg)`;
+          th = this.gasPressed ? 1 : 0;
+          br = this.brakePressed ? 1 : 0;
+        } else if (this.mode === 'gyro') {
+          const rel = (this.gyroRaw - this.gyroOffset) * this.gyroSensitivity;
+          if (Math.abs(rel) > 2.4) s = -Math.sign(rel) * Math.min(1, (Math.abs(rel) - 2.4) / 26);
+          const dot = document.getElementById('gyro-bar-dot');
+          if (dot) dot.style.transform = `translateX(${(-s * 42).toFixed(1)}px)`;
+          th = this.gasPressed ? 1 : 0;
+          br = this.brakePressed ? 1 : 0;
+        } else if (this.mode === 'drag') {
+          th = this.autoCruise ? 0.65 : 0;
+          if (this.dragActive) {
+            const dx = this.dragCurrent.x - this.dragOrigin.x, dy = this.dragCurrent.y - this.dragOrigin.y;
+            if (Math.abs(dx) > 8) s = -Math.sign(dx) * Math.min(1, (Math.abs(dx) - 8) / 70);
+            if (dy < -12) th = Math.min(1, (-dy - 12) / 72);
+            else if (dy > 12) { th = 0; br = Math.min(1, (dy - 12) / 68); }
+          }
+        }
+
+        if (this.keys.left && this.mode !== 'wheel') s = 1;
+        if (this.keys.right && this.mode !== 'wheel') s = -1;
+        if (this.keys.up) th = 1;
+        if (this.keys.down) { th = 0; br = 1; }
+        this.steer = s; this.throttle = th; this.brake = br;
+      }
+    }
+
+    // =========================================================================
+    // 6. REALISTIC MYANMAR HIGHWAY WORLD (NO CUSTOM SKY SHADERS / NO PMREM)
+    // =========================================================================
+    class RealisticMyanmarWorld {
+      constructor(scene) {
+        this.scene = scene;
+        this.sampleCount = 480;
+        this.roadSamples = [];
+        this.stopZones = [];
+        this.balloons = [];
+        this.pagodaLights = [];
+        this.streetLampBulbs = [];
+        this.catEyeMat = new THREE.MeshBasicMaterial({ color: 0x7c6a3e });
+        this.foliageTex = PBRTextures.createFoliageAlpha();
+
+        this._buildStars();
+        this._buildHighwayAndTerrain();
+        this._buildRoadsideFurniture();
+        this._buildLandmarksAndTrees();
+        this._buildTerminals();
+      }
+
+      _buildStars() {
+        const sPos = [];
+        for (let i = 0; i < 450; i++) {
+          const th = Math.random() * Math.PI * 2, ph = Math.random() * Math.PI * 0.42, r = 680;
+          sPos.push(r * Math.sin(ph) * Math.cos(th), r * Math.cos(ph) + 30, r * Math.sin(ph) * Math.sin(th));
+        }
+        const sGeo = new THREE.BufferGeometry();
+        sGeo.setAttribute('position', new THREE.Float32BufferAttribute(sPos, 3));
+        this.starField = new THREE.Points(sGeo, new THREE.PointsMaterial({ color: 0xe2e8f0, size: 2.0, fog: false }));
+        this.starField.visible = false;
+        this.scene.add(this.starField);
+      }
+
+      _buildHighwayAndTerrain() {
+        const pts = [
+          new THREE.Vector3(-28, 0, 335),     // Yangon (Aung Mingalar)
+          new THREE.Vector3(-42, 0, 212),     // Expressway South
+          new THREE.Vector3(-20, 1.8, 84),    // 115 Mile
+          new THREE.Vector3(-12, 2.8, -55),   // Naypyidaw
+          new THREE.Vector3(-118, 2.2, -138), // Westward to Bagan
+          new THREE.Vector3(-224, 0, -215),   // Bagan Plains
+          new THREE.Vector3(-144, 1.8, -332), // Toward Mandalay
+          new THREE.Vector3(16, 2.8, -352),   // Mandalay
+          new THREE.Vector3(164, 17, -238),   // Shan Hills Ascent
+          new THREE.Vector3(244, 29, -55),    // Taunggyi Highland
+          new THREE.Vector3(206, 13, 134),    // Shan Descent
+          new THREE.Vector3(106, 2, 282)      // Bago Return
+        ];
+        this.roadCurve = new THREE.CatmullRomCurve3(pts, true, 'catmullrom', 0.5);
+        const up = new THREE.Vector3(0, 1, 0);
+
+        for (let i = 0; i < this.sampleCount; i++) {
+          const t = i / this.sampleCount;
+          const point = this.roadCurve.getPointAt(t);
+          const tangent = this.roadCurve.getTangentAt(t).normalize();
+          const right = new THREE.Vector3().crossVectors(tangent, up).normalize();
+          this.roadSamples.push({ t, point, tangent, right });
+        }
+
+        // Weathered PBR Asphalt Road Ribbon + Concrete Drainage Curbs
+        const halfW = 8.4;
+        const pos = [], uvs = [], idx = [];
+        const curbPos = [], curbIdx = [];
+
+        for (let i = 0; i <= this.sampleCount; i++) {
+          const s = this.roadSamples[i % this.sampleCount];
+          const l = s.point.clone().addScaledVector(s.right, -halfW);
+          const r = s.point.clone().addScaledVector(s.right, halfW);
+          pos.push(l.x, l.y + 0.16, l.z, r.x, r.y + 0.16, r.z);
+          uvs.push(0, i / this.sampleCount, 1, i / this.sampleCount);
+
+          const cl = s.point.clone().addScaledVector(s.right, -(halfW + 1.3));
+          const cr = s.point.clone().addScaledVector(s.right, (halfW + 1.3));
+          curbPos.push(cl.x, cl.y + 0.04, cl.z, cr.x, cr.y + 0.04, cr.z);
+
+          if (i < this.sampleCount) {
+            const b = i * 2;
+            idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+            curbIdx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+          }
+        }
+        const rGeo = new THREE.BufferGeometry();
+        rGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        rGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+        rGeo.setIndex(idx);
+        rGeo.computeVertexNormals();
+
+        const asphalt = PBRTextures.createAsphalt();
+        this.roadMat = new THREE.MeshStandardMaterial({
+          map: asphalt.map,
+          bumpMap: asphalt.bumpMap,
+          bumpScale: 0.07,
+          roughness: 0.88,
+          metalness: 0.06
+        });
+        const roadMesh = new THREE.Mesh(rGeo, this.roadMat);
+        roadMesh.receiveShadow = true;
+        this.scene.add(roadMesh);
+
+        const cGeo = new THREE.BufferGeometry();
+        cGeo.setAttribute('position', new THREE.Float32BufferAttribute(curbPos, 3));
+        cGeo.setIndex(curbIdx);
+        cGeo.computeVertexNormals();
+        const curbMesh = new THREE.Mesh(cGeo, new THREE.MeshStandardMaterial({ color: 0x8b8880, roughness: 0.94, metalness: 0.02 }));
+        curbMesh.receiveShadow = true;
+        this.scene.add(curbMesh);
+
+        // Desaturated Natural Myanmar Terrain + Distant Shan Mountain Silhouettes
+        const tGeo = new THREE.PlaneGeometry(1300, 1300, 92, 92);
+        tGeo.rotateX(-Math.PI / 2);
+        const pAttr = tGeo.attributes.position;
+        const cols = [];
+        const c = new THREE.Color();
+
+        for (let i = 0; i < pAttr.count; i++) {
+          const x = pAttr.getX(i), z = pAttr.getZ(i);
+          const near = this.findNearestSample(x, z);
+          const d = Math.hypot(x - near.point.x, z - near.point.z);
+
+          let y = near.point.y - 0.30;
+          if (d > 14) {
+            const blend = Math.min((d - 14) / 48, 1);
+            let ridge = Math.sin(x * 0.015) * Math.cos(z * 0.015) * 4.5 + Math.sin(x * 0.036 + z * 0.028) * 2.0;
+            if (x > 95) ridge += (Math.sin(x * 0.022) * Math.cos(z * 0.020) * 28 + 26) * Math.min((x - 95) / 95, 1);
+            const radial = Math.hypot(x, z);
+            if (radial > 430) {
+              const ang = Math.atan2(z, x);
+              ridge += (radial - 430) * 0.36 * (0.55 + 0.45 * Math.sin(ang * 7 + Math.cos(ang * 3)));
+            }
+            y = near.point.y - 0.38 + ridge * blend;
+          }
+          pAttr.setY(i, y);
+
+          if (x < -95 && z < -85 && z > -315) c.setHex(0x6e5c47);       // Bagan dry ochre soil
+          else if (x > 105) c.setHex(0x3f4a37);                         // Shan highland pine-olive
+          else if (Math.hypot(x, z) > 440) c.setHex(0x4b544c);          // Distant misty mountains
+          else c.setHex(0x52543e);                                      // Grounded Myanmar tropical earth
+          cols.push(c.r, c.g, c.b);
+        }
+        tGeo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+        tGeo.computeVertexNormals();
+
+        const terrain = new THREE.Mesh(
+          tGeo,
+          new THREE.MeshStandardMaterial({ map: PBRTextures.createTerrain(), vertexColors: true, roughness: 0.96, metalness: 0.0 })
+        );
+        terrain.receiveShadow = true;
+        this.scene.add(terrain);
+      }
+
+      findNearestSample(x, z) {
+        let bestD = Infinity, best = this.roadSamples[0];
+        for (let i = 0; i < this.sampleCount; i++) {
+          const s = this.roadSamples[i];
+          const d = (x - s.point.x) ** 2 + (z - s.point.z) ** 2;
+          if (d < bestD) { bestD = d; best = s; }
+        }
+        return best;
+      }
+
+      _buildRoadsideFurniture() {
+        const galvMat = new THREE.MeshStandardMaterial({ color: 0x7e8285, metalness: 0.6, roughness: 0.48 });
+        const postMat = new THREE.MeshStandardMaterial({ color: 0x5c5e61, roughness: 0.65 });
+        const whiteKmMat = new THREE.MeshStandardMaterial({ color: 0xd4d2cc, roughness: 0.8 });
+        const redCapMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.6 });
+        const poleMat = new THREE.MeshStandardMaterial({ color: 0x45494f, metalness: 0.5, roughness: 0.5 });
+
+        const studGeo = new THREE.BoxGeometry(0.18, 0.06, 0.24);
+
+        for (let i = 0; i < this.sampleCount; i += 4) {
+          const s = this.roadSamples[i];
+          const yaw = Math.atan2(s.tangent.x, s.tangent.z);
+
+          // Reflective Cat's-Eye Road Studs along highway center line
+          if (i % 8 === 0) {
+            const stud = new THREE.Mesh(studGeo, this.catEyeMat);
+            stud.position.copy(s.point);
+            stud.position.y += 0.19;
+            stud.rotation.y = yaw;
+            this.scene.add(stud);
+          }
+
+          // Metal W-beam Guardrails along curves & Shan hills
+          if ((s.t > 0.65 && s.t < 0.94) || (s.t > 0.34 && s.t < 0.45)) {
+            [-9.5, 9.5].forEach(side => {
+              const railG = new THREE.Group();
+              railG.position.copy(s.point).addScaledVector(s.right, side);
+              railG.rotation.y = yaw;
+              const beam = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.34, 4.9), galvMat);
+              beam.position.y = 0.72; railG.add(beam);
+              const p = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.9, 0.12), postMat);
+              p.position.y = 0.45; railG.add(p);
+              this.scene.add(railG);
+            });
+          }
+
+          // Kilometer Posts
+          if (i % 16 === 0) {
+            const km = new THREE.Group();
+            km.position.copy(s.point).addScaledVector(s.right, 9.9);
+            km.rotation.y = yaw;
+            const body = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.75, 0.16), whiteKmMat);
+            body.position.y = 0.38; km.add(body);
+            const cap = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.2, 0.17), redCapMat);
+            cap.position.y = 0.85; km.add(cap);
+            this.scene.add(km);
+          }
+
+          // Highway Street Lamps
+          if (i % 24 === 0) {
+            const side = (i % 48 === 0) ? -1 : 1;
+            const lamp = new THREE.Group();
+            lamp.position.copy(s.point).addScaledVector(s.right, side * 10.2);
+            lamp.rotation.y = yaw;
+            const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.14, 8.2, 6), poleMat);
+            pole.position.y = 4.1; lamp.add(pole);
+            const arm = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.12, 0.12), poleMat);
+            arm.position.set(-side * 1.1, 8.1, 0); lamp.add(arm);
+            const bMat = new THREE.MeshBasicMaterial({ color: 0x9ca3af });
+            const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.16, 0.34), bMat);
+            bulb.position.set(-side * 2.1, 7.98, 0); lamp.add(bulb);
+            this.streetLampBulbs.push(bMat);
+            this.scene.add(lamp);
+          }
+        }
+
+        // Authentic Green Myanmar Expressway Overhead Gantry Signs
+        [
+          { t: 0.05, l1: 'ရန်ကုန် ➔ ၁၁၅ မိုင် ➔ နေပြည်တော်', l2: 'YANGON - NAYPYIDAW - MANDALAY EXPRESSWAY' },
+          { t: 0.14, l1: '၁၁၅ မိုင် ရပ်နားစခန်း', l2: '115 MILE REST STOP & TOLL PLAZA • 500M' },
+          { t: 0.37, l1: 'ပုဂံ ➔ မန္တလေး ➔ တောင်ကြီး', l2: 'BAGAN HERITAGE • MANDALAY • TAUNGGYI' }
+        ].forEach(gData => {
+          const s = this.roadSamples[Math.floor(gData.t * this.sampleCount)];
+          const g = new THREE.Group();
+          g.position.copy(s.point); g.rotation.y = Math.atan2(s.tangent.x, s.tangent.z);
+          [-10.1, 10.1].forEach(x => {
+            const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 8.8, 8), galvMat);
+            leg.position.set(x, 4.4, 0); g.add(leg);
+          });
+          const truss = new THREE.Mesh(new THREE.BoxGeometry(21.2, 0.48, 0.48), galvMat);
+          truss.position.y = 8.4; g.add(truss);
+          const board = new THREE.Mesh(
+            new THREE.BoxGeometry(16.2, 3.0, 0.22),
+            new THREE.MeshBasicMaterial({ map: PBRTextures.createMyanmarGantrySign(gData.l1, gData.l2, '#1b5e3a') })
+          );
+          board.position.y = 8.2; g.add(board);
+          this.scene.add(g);
+        });
+      }
+
+      _createRealisticTree(type) {
+        const g = new THREE.Group();
+        const barkMat = new THREE.MeshStandardMaterial({ color: 0x473b2e, roughness: 0.96 });
+
+        if (type === 'palm') {
+          const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.32, 9.2, 7), barkMat);
+          trunk.position.y = 4.6; trunk.rotation.z = (Math.random() - 0.5) * 0.1; trunk.castShadow = true; g.add(trunk);
+          const frondMat = new THREE.MeshStandardMaterial({
+            map: this.foliageTex, color: 0x6f7f5c, alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.92
+          });
+          for (let i = 0; i < 8; i++) {
+            const f = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 3.4), frondMat);
+            const ang = (i / 8) * Math.PI * 2;
+            f.position.set(Math.cos(ang) * 1.1, 9.1, Math.sin(ang) * 1.1);
+            f.rotation.y = -ang + Math.PI / 2; f.rotation.x = 0.62 + Math.random() * 0.22;
+            g.add(f);
+          }
+        } else if (type === 'pine') {
+          const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.38, 4.0, 6), barkMat);
+          trunk.position.y = 2.0; g.add(trunk);
+          const pMat = new THREE.MeshStandardMaterial({ color: 0x2a3b2a, roughness: 0.95 });
+          [4.8, 7.2, 9.4].forEach((y, i) => {
+            const c = new THREE.Mesh(new THREE.ConeGeometry(2.6 - i * 0.55, 3.5, 7), pMat);
+            c.position.y = y; g.add(c);
+          });
+        } else {
+          const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.52, 4.4, 7), barkMat);
+          trunk.position.y = 2.2; trunk.castShadow = true; g.add(trunk);
+          const canopyMat = new THREE.MeshStandardMaterial({
+            map: this.foliageTex, alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.94
+          });
+          [[0, 5.8, 0, 5.4], [-1.8, 5.1, 1.2, 4.1], [1.9, 5.2, -1.0, 4.2]].forEach(([cx, cy, cz, sz]) => {
+            for (let p = 0; p < 3; p++) {
+              const pl = new THREE.Mesh(new THREE.PlaneGeometry(sz, sz), canopyMat);
+              pl.position.set(cx, cy, cz); pl.rotation.y = (p * Math.PI) / 3 + Math.random() * 0.3;
+              g.add(pl);
+            }
+          });
+        }
+        return g;
+      }
+
+      _createPagoda(scale = 1, isBrick = false) {
+        const g = new THREE.Group();
+        const mat = new THREE.MeshStandardMaterial({
+          color: isBrick ? 0x7c4832 : 0xc79a3b,
+          metalness: isBrick ? 0.04 : 0.62,
+          roughness: isBrick ? 0.94 : 0.32
+        });
+        for (let i = 0; i < 3; i++) {
+          const w = (10 - i * 2.2) * scale;
+          const b = new THREE.Mesh(new THREE.BoxGeometry(w, 1.5 * scale, w), mat);
+          b.position.y = i * 1.45 * scale + 0.75 * scale; b.castShadow = true; g.add(b);
+        }
+        const bell = new THREE.Mesh(new THREE.CylinderGeometry(1.4 * scale, 3.6 * scale, 5.6 * scale, 16), mat);
+        bell.position.y = 7.2 * scale; bell.castShadow = true; g.add(bell);
+        const spire = new THREE.Mesh(new THREE.ConeGeometry(1.4 * scale, 7.8 * scale, 16), mat);
+        spire.position.y = 13.6 * scale; spire.castShadow = true; g.add(spire);
+        if (!isBrick && scale >= 1.2) {
+          const pl = new THREE.PointLight(0xd99b38, 0, 110);
+          pl.position.y = 15 * scale; g.add(pl);
+          this.pagodaLights.push(pl);
+        }
+        return g;
+      }
+
+      _buildLandmarksAndTrees() {
+        // 1. Yangon Shwedagon Golden Pagoda & Urban Buildings
+        const shwedagon = this._createPagoda(2.5, false);
+        shwedagon.position.set(-88, 0, 310); this.scene.add(shwedagon);
+        const bCols = [0x8c8a84, 0xa3a098, 0x75736e, 0x9a958b];
+        for (let i = 0; i < 10; i++) {
+          const h = 11 + Math.random() * 20;
+          const b = new THREE.Mesh(new THREE.BoxGeometry(9.5, h, 9.5), new THREE.MeshStandardMaterial({ color: bCols[i % bCols.length], roughness: 0.88 }));
+          b.position.set(-28 + (i % 2 === 0 ? -1 : 1) * (28 + Math.random() * 28), h / 2, 260 + Math.random() * 90);
+          b.castShadow = true; this.scene.add(b);
+        }
+
+        // 2. 115 Mile Toll & Rest Plaza
+        const tollS = this.roadSamples[Math.floor(0.15 * this.sampleCount)];
+        const toll = new THREE.Group();
+        toll.position.copy(tollS.point); toll.rotation.y = Math.atan2(tollS.tangent.x, tollS.tangent.z);
+        const concMat = new THREE.MeshStandardMaterial({ color: 0xa6a39b, roughness: 0.9 });
+        [-10.2, 0, 10.2].forEach(x => {
+          const p = new THREE.Mesh(new THREE.BoxGeometry(1.4, 7.6, 2.2), concMat);
+          p.position.set(x, 3.8, 0); toll.add(p);
+        });
+        const roof = new THREE.Mesh(new THREE.BoxGeometry(24, 1.8, 6.0), new THREE.MeshStandardMaterial({ color: 0x1b4d3e, roughness: 0.65 }));
+        roof.position.y = 8.1; toll.add(roof);
+        const tSign = new THREE.Mesh(
+          new THREE.PlaneGeometry(14.5, 2.5),
+          new THREE.MeshBasicMaterial({ map: PBRTextures.createMyanmarGantrySign('၁၁၅ မိုင် တိုးဂိတ်', '115 MILE EXPRESSWAY TOLL PLAZA', '#1b4d3e') })
+        );
+        tSign.position.set(0, 8.1, 3.05); toll.add(tSign);
+        this.scene.add(toll);
+
+        // 3. Naypyidaw Uppatasanti Pagoda
+        const npw = this._createPagoda(2.0, false);
+        npw.position.set(-62, 2.8, -56); this.scene.add(npw);
+
+        // 4. Bagan Ancient Brick Stupas + Rising Hot Air Balloons
+        for (let i = 0; i < 30; i++) {
+          const px = -142 - Math.random() * 145, pz = -132 - Math.random() * 170;
+          const near = this.findNearestSample(px, pz);
+          if (Math.hypot(px - near.point.x, pz - near.point.z) < 18) continue;
+          const pag = this._createPagoda(0.45 + Math.random() * 0.85, true);
+          pag.position.set(px, near.point.y - 0.2, pz); this.scene.add(pag);
+        }
+        const balCols = [0x991b1b, 0xb45309, 0x1e40af, 0x065f46, 0x831843];
+        for (let i = 0; i < 6; i++) {
+          const bg = new THREE.Group();
+          const env = new THREE.Mesh(new THREE.SphereGeometry(4.8, 12, 10), new THREE.MeshStandardMaterial({ color: balCols[i % balCols.length], roughness: 0.72 }));
+          env.scale.set(1, 1.25, 1); bg.add(env);
+          const bsk = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.5, 1.9), new THREE.MeshStandardMaterial({ color: 0x5c3a21 }));
+          bsk.position.y = -7.2; bg.add(bsk);
+          bg.position.set(-165 - Math.random() * 95, 34 + Math.random() * 26, -155 - Math.random() * 115);
+          bg.userData = { baseY: bg.position.y, phase: Math.random() * 6.28, spd: 0.35 + Math.random() * 0.35 };
+          this.scene.add(bg); this.balloons.push(bg);
+        }
+
+        // 5. Mandalay Palace Wall, Moat & Mandalay Hill
+        const wall = new THREE.Mesh(new THREE.BoxGeometry(60, 6.4, 3.4), new THREE.MeshStandardMaterial({ color: 0x6e3226, roughness: 0.92 }));
+        wall.position.set(14, 5.6, -386); this.scene.add(wall);
+        const moat = new THREE.Mesh(new THREE.PlaneGeometry(68, 14), new THREE.MeshStandardMaterial({ color: 0x3b5866, roughness: 0.22, metalness: 0.28 }));
+        moat.rotation.x = -Math.PI / 2; moat.position.set(14, 2.9, -374); this.scene.add(moat);
+        const hill = new THREE.Mesh(new THREE.ConeGeometry(44, 46, 14), new THREE.MeshStandardMaterial({ color: 0x3d4734, roughness: 0.95 }));
+        hill.position.set(76, 23, -400); this.scene.add(hill);
+        const hillPag = this._createPagoda(0.9, false);
+        hillPag.position.set(76, 45, -400); this.scene.add(hillPag);
+
+        // 6. Taunggyi Highland Pagoda
+        const shanPag = this._createPagoda(1.15, false);
+        shanPag.position.set(276, 35, -55); this.scene.add(shanPag);
+
+        // Roadside Trees
+        for (let i = 0; i < this.sampleCount; i += 6) {
+          const s = this.roadSamples[i];
+          if (s.t > 0.40 && s.t < 0.54) continue;
+          const side = i % 12 === 0 ? 1 : -1;
+          const off = 15.5 + Math.random() * 18;
+          const type = (s.t > 0.68 && s.t < 0.93) ? 'pine' : ((i % 18 === 0) ? 'palm' : 'tropical');
+          const tree = this._createRealisticTree(type);
+          tree.position.set(s.point.x + s.right.x * side * off, s.point.y - 0.25, s.point.z + s.right.z * side * off);
+          tree.scale.setScalar(0.85 + Math.random() * 0.45);
+          this.scene.add(tree);
+        }
+      }
+
+      _buildTerminals() {
+        const concMat = new THREE.MeshStandardMaterial({ color: 0x99958d, roughness: 0.9 });
+        const roofMat = new THREE.MeshStandardMaterial({ color: 0x2c3b4d, roughness: 0.6, metalness: 0.25 });
+
+        MYANMAR_STOPS.forEach((stop, index) => {
+          const s = this.roadSamples[Math.floor(stop.t * this.sampleCount) % this.sampleCount];
+          const bayPos = s.point.clone().addScaledVector(s.right, 6.4);
+          const g = new THREE.Group();
+          g.position.copy(bayPos); g.rotation.y = Math.atan2(s.tangent.x, s.tangent.z);
+
+          const padMat = new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.34, side: THREE.DoubleSide });
+          const pad = new THREE.Mesh(new THREE.PlaneGeometry(6.0, 16.0), padMat);
+          pad.rotation.x = -Math.PI / 2; pad.position.y = 0.22; g.add(pad);
+
+          const roof = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.55, 14.5), roofMat);
+          roof.position.set(7.0, 4.8, 0); roof.castShadow = true; g.add(roof);
+          [-5.5, 5.5].forEach(z => {
+            const pil = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 4.8, 8), concMat);
+            pil.position.set(7.0, 2.4, z); g.add(pil);
+          });
+
+          const sign = new THREE.Mesh(
+            new THREE.PlaneGeometry(11.5, 2.5),
+            new THREE.MeshBasicMaterial({ map: PBRTextures.createMyanmarGantrySign(stop.my, stop.en, '#1e3a5f') })
+          );
+          sign.position.set(4.35, 5.2, 0); sign.rotation.y = -Math.PI / 2; g.add(sign);
+
+          this.scene.add(g);
+          this.stopZones.push({ index, stop, worldPos: bayPos, padMat });
+        });
+      }
+
+      update(dt, elapsed) {
+        this.balloons.forEach(b => {
+          b.position.y = b.userData.baseY + Math.sin(elapsed * b.userData.spd + b.userData.phase) * 4.5;
+          b.rotation.y += 0.1 * dt;
+        });
+        this.stopZones.forEach(z => { z.padMat.opacity = 0.24 + Math.sin(elapsed * 3.5) * 0.12; });
+      }
+    }
+
+    // =========================================================================
+    // 7. HIGH-DETAIL BUILT-IN SCANIA / YUTONG VIP EXPRESS COACH + .GLB LOADER
+    // =========================================================================
+    class VIPExpressCoach {
+      constructor(scene, world, audio, physics) {
+        this.scene = scene;
+        this.world = world;
+        this.audio = audio;
+        this.phys = physics;
+
+        this.engineOn = true;
+        this.handbrake = false;
+        this.doorOpen = false;
+        this.doorProg = 0;
+        this.headlightMode = 0;
+        this.signal = null;
+        this.hazard = false;
+        this.wipersOn = false;
+        this.wiperPhase = 0;
+
+        this.passengers = 18;
+        this.maxPassengers = 42;
+        this.money = 35000;
+        this.currentT = 0;
+        this.nearStopIndex = -1;
+        this.lastServedStop = -1;
+
+        // Custom .glb state
+        this.customModel = null;
+        this.customBaseScale = 1.0;
+
+        this._buildVIPCoach();
+        this.spawnAtYangon();
+      }
+
+      spawnAtYangon() {
+        const start = this.world.roadSamples[0];
+        this.phys.pos.copy(start.point).addScaledVector(start.right, 3.8);
+        this.phys.pos.y = start.point.y + 0.16;
+        this.phys.headingRad = Math.atan2(start.tangent.x, start.tangent.z);
+        this.phys.velocityMS = 0;
+        this.phys.steerAngleRad = 0;
+        this.phys.pitchRad = 0; this.phys.pitchVel = 0;
+        this.phys.rollRad = 0;  this.phys.rollVel = 0;
+        this.syncMesh(0.016);
+      }
+
+      _buildVIPCoach() {
+        this.root = new THREE.Group();
+        this.body = new THREE.Group();
+        this.root.add(this.body);
+
+        this.defaultVisualGroup = new THREE.Group();
+        this.body.add(this.defaultVisualGroup);
+
+        this.customVisualGroup = new THREE.Group();
+        this.body.add(this.customVisualGroup);
+
+        // --- Shared Realistic Automotive PBR Materials ---
+        const liveryMat = new THREE.MeshStandardMaterial({
+          map: PBRTextures.createVIPCoachLivery(),
+          metalness: 0.34,
+          roughness: 0.28
+        });
+        const pearlMat = new THREE.MeshStandardMaterial({ color: 0xe9e6de, metalness: 0.34, roughness: 0.26 });
+        const burgundyMat = new THREE.MeshStandardMaterial({ color: 0x5c1423, metalness: 0.38, roughness: 0.30 });
+        const goldMat = new THREE.MeshStandardMaterial({ color: 0xc9a252, metalness: 0.65, roughness: 0.28 });
+        const chromeMat = new THREE.MeshStandardMaterial({ color: 0xd8dee6, metalness: 0.90, roughness: 0.14 });
+        const darkTrimMat = new THREE.MeshStandardMaterial({ color: 0x15181e, roughness: 0.68, metalness: 0.15 });
+        const interiorFloorMat = new THREE.MeshStandardMaterial({ color: 0x252a33, roughness: 0.9 });
+        const seatFabricMat = new THREE.MeshStandardMaterial({ color: 0x2a3b5c, roughness: 0.85 });
+        const seatHeadMat = new THREE.MeshStandardMaterial({ color: 0xc9a252, roughness: 0.7 });
+
+        // Semi-transparent tinted panoramic glass so 3D interior cabin is VISIBLE!
+        const sideGlassMat = new THREE.MeshStandardMaterial({
+          color: 0x101926, metalness: 0.55, roughness: 0.12, transparent: true, opacity: 0.42, depthWrite: false
+        });
+        const frontGlassMat = new THREE.MeshStandardMaterial({
+          color: 0x1e2c3b, metalness: 0.35, roughness: 0.08, transparent: true, opacity: 0.22, depthWrite: false
+        });
+
+        // --- 1. LOWER AERODYNAMIC CHASSIS & FRONT FASCIA (y = 0.56 .. 1.92) ---
+        const lowerShape = new THREE.Shape();
+        lowerShape.moveTo(-5.85, 0.56);
+        lowerShape.lineTo(5.45, 0.56);
+        lowerShape.quadraticCurveTo(5.92, 0.60, 5.95, 1.05);  // Rounded front bumper
+        lowerShape.lineTo(5.88, 1.92);                        // Windshield base cowl
+        lowerShape.lineTo(-5.88, 1.92);
+        lowerShape.lineTo(-5.88, 0.80);
+        lowerShape.quadraticCurveTo(-5.88, 0.56, -5.85, 0.56);
+
+        const lowerGeo = new THREE.ExtrudeGeometry(lowerShape, {
+          depth: 2.56, bevelEnabled: true, bevelThickness: 0.07, bevelSize: 0.06, bevelSegments: 3, curveSegments: 12
+        });
+        lowerGeo.translate(0, 0, -1.28);
+        lowerGeo.rotateY(-Math.PI / 2);
+        const lowerMesh = new THREE.Mesh(lowerGeo, [burgundyMat, burgundyMat]);
+        lowerMesh.castShadow = true; lowerMesh.receiveShadow = true;
+        this.defaultVisualGroup.add(lowerMesh);
+
+        // Recessed Dark Wheel-Arch Wells (Front & Rear on both sides)
+        const archMat = new THREE.MeshStandardMaterial({ color: 0x0b0d10, roughness: 0.95 });
+        [-1.34, 1.34].forEach(x => {
+          [3.55, -3.25].forEach(z => {
+            const arch = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.68, 0.16, 16, 1, false, 0, Math.PI), archMat);
+            arch.rotation.z = Math.PI / 2;
+            arch.rotation.x = Math.PI / 2;
+            arch.position.set(x, 0.58, z);
+            this.defaultVisualGroup.add(arch);
+          });
+        });
+
+        // High-Res Painted Side Livery Panels (Left & Right)
+        const sideL = new THREE.Mesh(new THREE.PlaneGeometry(11.3, 1.38), liveryMat);
+        sideL.position.set(-1.355, 1.28, -0.05); sideL.rotation.y = -Math.PI / 2;
+        this.defaultVisualGroup.add(sideL);
+
+        const sideR = new THREE.Mesh(new THREE.PlaneGeometry(9.6, 1.38), liveryMat);
+        sideR.position.set(1.355, 1.28, -0.90); sideR.rotation.y = Math.PI / 2;
+        this.defaultVisualGroup.add(sideR);
+
+        // --- 2. SCULPTED AERODYNAMIC ROOF CAP WITH REAR SPOILER LIP (y = 3.16 .. 3.68) ---
+        const roofShape = new THREE.Shape();
+        roofShape.moveTo(-5.82, 3.16);
+        roofShape.lineTo(5.32, 3.16);                         // Top of sloped windshield
+        roofShape.quadraticCurveTo(5.05, 3.66, 4.30, 3.68);   // Smooth curved front brow
+        roofShape.lineTo(-5.30, 3.68);
+        roofShape.quadraticCurveTo(-5.80, 3.68, -5.88, 3.30); // Subtle rear spoiler lip
+        roofShape.lineTo(-5.82, 3.16);
+
+        const roofGeo = new THREE.ExtrudeGeometry(roofShape, {
+          depth: 2.54, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.06, bevelSegments: 4, curveSegments: 14
+        });
+        roofGeo.translate(0, 0, -1.27);
+        roofGeo.rotateY(-Math.PI / 2);
+        const roofMesh = new THREE.Mesh(roofGeo, pearlMat);
+        roofMesh.castShadow = true;
+        this.defaultVisualGroup.add(roofMesh);
+
+        // Rear Solid Engine/Body Back Wall (y = 1.92 .. 3.18)
+        const rearWall = new THREE.Mesh(new THREE.BoxGeometry(2.64, 1.28, 0.35), pearlMat);
+        rearWall.position.set(0, 2.54, -5.72); rearWall.castShadow = true;
+        this.defaultVisualGroup.add(rearWall);
+
+        // Rear Window Tint + Engine Louver Vents
+        const rearWin = new THREE.Mesh(new THREE.BoxGeometry(2.26, 0.84, 0.06), sideGlassMat);
+        rearWin.position.set(0, 2.66, -5.90); this.defaultVisualGroup.add(rearWin);
+        for (let i = 0; i < 4; i++) {
+          const vent = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.06, 0.06), darkTrimMat);
+          vent.position.set(0, 1.56 + i * 0.12, -5.94); this.defaultVisualGroup.add(vent);
+        }
+
+        // Sleek Window Pillars (Connecting lower body to roof cap)
+        const pillarZ = [-4.6, -2.8, -1.0, 0.8, 2.6, 4.8];
+        [-1.31, 1.31].forEach(x => {
+          pillarZ.forEach(z => {
+            if (x > 0 && z === 4.8) return; // Leave front right open for sliding passenger door
+            const pil = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.28, 0.14), darkTrimMat);
+            pil.position.set(x, 2.54, z);
+            this.defaultVisualGroup.add(pil);
+          });
+        });
+
+        // Sloped Front A-Pillars
+        [-1.26, 1.26].forEach(x => {
+          const aPil = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.46, 0.14), darkTrimMat);
+          aPil.position.set(x, 2.54, 5.56); aPil.rotation.x = -0.36;
+          this.defaultVisualGroup.add(aPil);
+        });
+
+        // --- 3. VISIBLE 3D INTERIOR CABIN (VIP SEATS, DRIVER, WARM CEILING LED) ---
+        const cabinFloor = new THREE.Mesh(new THREE.BoxGeometry(2.48, 0.08, 10.6), interiorFloorMat);
+        cabinFloor.position.set(0, 1.94, -0.2); this.defaultVisualGroup.add(cabinFloor);
+
+        // 2+1 VIP Reclining Seat Rows (Visible through tinted windows!)
+        const seatGeo = new THREE.BoxGeometry(0.46, 0.68, 0.42);
+        const headGeo = new THREE.BoxGeometry(0.40, 0.22, 0.16);
+        for (let row = 0; row < 8; row++) {
+          const rz = 3.2 - row * 1.12;
+          [-0.86, -0.34, 0.82].forEach(sx => {
+            const seat = new THREE.Mesh(seatGeo, seatFabricMat);
+            seat.position.set(sx, 2.34, rz);
+            this.defaultVisualGroup.add(seat);
+            const head = new THREE.Mesh(headGeo, seatHeadMat);
+            head.position.set(sx, 2.74, rz - 0.10);
+            this.defaultVisualGroup.add(head);
+          });
+        }
+
+        // Warm Interior Ceiling LED Strip + PointLight (Glows warmly at night!)
+        this.cabinLedMat = new THREE.MeshBasicMaterial({ color: 0x475569 });
+        const ledStrip = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.05, 8.8), this.cabinLedMat);
+        ledStrip.position.set(0, 3.12, -0.3); this.defaultVisualGroup.add(ledStrip);
+
+        this.cabinLight = new THREE.PointLight(0xffdfb0, 0, 11);
+        this.cabinLight.position.set(0, 2.95, 0.5);
+        this.defaultVisualGroup.add(this.cabinLight);
+
+        // Driver Seat, Curved Dashboard, Live Gauges & Steering Wheel
+        const driverSeat = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.78, 0.46), darkTrimMat);
+        driverSeat.position.set(-0.68, 2.34, 3.92); this.defaultVisualGroup.add(driverSeat);
+
+        const dash = new THREE.Mesh(new THREE.BoxGeometry(2.44, 0.54, 0.94), darkTrimMat);
+        dash.position.set(0, 1.96, 5.14); this.defaultVisualGroup.add(dash);
+
+        this.cockpitDash = PBRTextures.createCockpitDash();
+        const gaugePlane = new THREE.Mesh(new THREE.PlaneGeometry(0.76, 0.26), new THREE.MeshBasicMaterial({ map: this.cockpitDash.tex }));
+        gaugePlane.position.set(-0.68, 2.28, 5.04); gaugePlane.rotation.x = -0.36; gaugePlane.rotation.y = Math.PI;
+        this.defaultVisualGroup.add(gaugePlane);
+
+        this.cockpitWheel = new THREE.Group();
+        this.cockpitWheel.position.set(-0.68, 2.30, 4.70); this.cockpitWheel.rotation.x = 0.52;
+        this.cockpitWheel.add(new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.032, 10, 20), darkTrimMat));
+        this.cockpitWheel.add(new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.048, 0.03), chromeMat));
+        this.defaultVisualGroup.add(this.cockpitWheel);
+
+        // Destination LED Route Sign above front windshield
+        const destSign = new THREE.Mesh(
+          new THREE.PlaneGeometry(1.55, 0.24),
+          new THREE.MeshBasicMaterial({ map: PBRTextures.createDestLED('YGN ➔ MDY VIP') })
+        );
+        destSign.position.set(0, 3.06, 5.34); destSign.rotation.x = -0.25;
+        this.defaultVisualGroup.add(destSign);
+
+        // --- 4. PANORAMIC SEMI-TRANSPARENT WINDOWS ---
+        const winL = new THREE.Mesh(new THREE.PlaneGeometry(10.5, 1.24), sideGlassMat);
+        winL.position.set(-1.35, 2.54, -0.35); winL.rotation.y = -Math.PI / 2;
+        this.defaultVisualGroup.add(winL);
+
+        const winR = new THREE.Mesh(new THREE.PlaneGeometry(8.9, 1.24), sideGlassMat);
+        winR.position.set(1.35, 2.54, -1.15); winR.rotation.y = Math.PI / 2;
+        this.defaultVisualGroup.add(winR);
+
+        const frontWin = new THREE.Mesh(new THREE.PlaneGeometry(2.46, 1.44), frontGlassMat);
+        frontWin.position.set(0, 2.55, 5.60); frontWin.rotation.x = -0.36;
+        this.defaultVisualGroup.add(frontWin);
+
+        // --- 5. SLEEK ROOFTOP AERODYNAMIC AC UNIT WITH TWIN FAN GRILLES ---
+        const acPod = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.88, 4.7, 8), pearlMat);
+        acPod.rotation.x = Math.PI / 2; acPod.scale.set(1.16, 1, 0.34);
+        acPod.position.set(0, 3.84, 0.15); acPod.castShadow = true;
+        this.defaultVisualGroup.add(acPod);
+
+        [-0.95, 1.15].forEach(z => {
+          const fanGrille = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.05, 14), darkTrimMat);
+          fanGrille.position.set(0, 4.02, z);
+          this.defaultVisualGroup.add(fanGrille);
+        });
+
+        // --- 6. DETAILED FRONT & REAR LIGHTS, CHROME GRILLE, MIRRORS, WIPERS ---
+        const grilleBox = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.48, 0.12), darkTrimMat);
+        grilleBox.position.set(0, 1.32, 5.91); this.defaultVisualGroup.add(grilleBox);
+        for (let i = -1; i <= 1; i++) {
+          const slat = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.05, 0.14), chromeMat);
+          slat.position.set(0, 1.32 + i * 0.13, 5.93); this.defaultVisualGroup.add(slat);
+        }
+        // Gold VIP Front Emblem
+        const emblem = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.06, 12), goldMat);
+        emblem.rotation.x = Math.PI / 2; emblem.position.set(0, 1.72, 5.93);
+        this.defaultVisualGroup.add(emblem);
+
+        // Multi-lens LED Projector Headlights, Glowing DRL Strips & Fog Lights
+        this.hlMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
+        const drlMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+        this.fogMat = new THREE.MeshBasicMaterial({ color: 0x94a3b8 });
+        [-1.02, 1.02].forEach(x => {
+          const housing = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.26, 0.10), darkTrimMat);
+          housing.position.set(x, 1.30, 5.92); this.defaultVisualGroup.add(housing);
+          const lens1 = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.12, 12), this.hlMat);
+          lens1.rotation.x = Math.PI / 2; lens1.position.set(x - 0.11, 1.30, 5.94); this.defaultVisualGroup.add(lens1);
+          const lens2 = lens1.clone(); lens2.position.x = x + 0.11; this.defaultVisualGroup.add(lens2);
+          const drl = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.045, 0.11), drlMat);
+          drl.position.set(x, 1.44, 5.93); this.defaultVisualGroup.add(drl);
+          const fog = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.10, 10), this.fogMat);
+          fog.rotation.x = Math.PI / 2; fog.position.set(x * 0.98, 0.86, 5.95); this.defaultVisualGroup.add(fog);
+        });
+
+        // Real SpotLight Headlight Beam
+        this.spotL = new THREE.SpotLight(0xfff5e0, 0, 125, Math.PI / 4.2, 0.45, 1.15);
+        this.spotL.position.set(0, 1.42, 5.92);
+        const sTarget = new THREE.Object3D(); sTarget.position.set(0, 0.1, 36);
+        this.body.add(sTarget); this.spotL.target = sTarget; this.body.add(this.spotL);
+
+        // Rear Red LED Tail-Light Bars, Reverse Lights & Amber Turn Signals
+        this.brakeMat = new THREE.MeshBasicMaterial({ color: 0x6b1414 });
+        this.revMat = new THREE.MeshBasicMaterial({ color: 0x475569 });
+        this.sigLMat = new THREE.MeshBasicMaterial({ color: 0x6e350d });
+        this.sigRMat = new THREE.MeshBasicMaterial({ color: 0x6e350d });
+
+        [-1.08, 1.08].forEach(x => {
+          const tailBar = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.42, 0.10), this.brakeMat);
+          tailBar.position.set(x, 1.40, -5.92); this.defaultVisualGroup.add(tailBar);
+          const rev = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.18, 0.10), this.revMat);
+          rev.position.set(x * 0.72, 1.38, -5.92); this.defaultVisualGroup.add(rev);
+        });
+        [5.93, -5.92].forEach(z => {
+          const sl = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.18, 0.10), this.sigLMat);
+          sl.position.set(-1.26, 1.24, z); this.defaultVisualGroup.add(sl);
+          const sr = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.18, 0.10), this.sigRMat);
+          sr.position.set(1.26, 1.24, z); this.defaultVisualGroup.add(sr);
+        });
+
+        // Curved-Arm Dual Express Side Mirrors
+        [-1.56, 1.56].forEach(x => {
+          const sgn = Math.sign(x);
+          const armTop = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.06, 0.06), darkTrimMat);
+          armTop.position.set(sgn * 1.46, 3.08, 5.42); this.defaultVisualGroup.add(armTop);
+          const armDrop = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.56, 0.06), darkTrimMat);
+          armDrop.position.set(sgn * 1.66, 2.82, 5.56); this.defaultVisualGroup.add(armDrop);
+          const mHousing = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.52, 0.24), darkTrimMat);
+          mHousing.position.set(sgn * 1.66, 2.62, 5.62); this.defaultVisualGroup.add(mHousing);
+        });
+
+        // Myanmar Commercial Red License Plates ("YGN 7M-8829")
+        const plateMat = new THREE.MeshBasicMaterial({ map: PBRTextures.createLicensePlate('YGN 7M-8829') });
+        const fPlate = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 0.26), plateMat);
+        fPlate.position.set(0, 0.86, 5.99); this.defaultVisualGroup.add(fPlate);
+        const rPlate = fPlate.clone(); rPlate.position.set(0, 0.92, -5.96); rPlate.rotation.y = Math.PI;
+        this.defaultVisualGroup.add(rPlate);
+
+        // Animated Pneumatic Sliding Passenger Door (Right Front)
+        this.doorMesh = new THREE.Group();
+        const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(0.10, 2.38, 1.26), darkTrimMat);
+        const doorGlass = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.32, 1.06), sideGlassMat);
+        doorGlass.position.y = 0.42;
+        this.doorMesh.add(doorFrame, doorGlass);
+        this.doorMesh.position.set(1.36, 1.94, 4.18);
+        this.defaultVisualGroup.add(this.doorMesh);
+
+        // Dual Animated Windshield Wipers
+        this.wiperPivots = [];
+        [-0.58, 0.48].forEach(x => {
+          const piv = new THREE.Group();
+          piv.position.set(x, 1.92, 5.84);
+          piv.rotation.x = -0.36;
+          const arm = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.94, 0.04), darkTrimMat);
+          arm.position.y = 0.47; piv.add(arm);
+          this.defaultVisualGroup.add(piv); this.wiperPivots.push(piv);
+        });
+
+        // --- 7. 6 REALISTIC RUBBER TIRES (2 STEER FRONT + 4 DUAL REAR) & ALLOY RIMS ---
+        const tireMat = new THREE.MeshStandardMaterial({ map: PBRTextures.createTireTread(), roughness: 0.90, metalness: 0.05 });
+        const caliperMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.45, metalness: 0.3 });
+        this.frontPivots = [];
+        this.wheels = [];
+        this.wheelsGroup = new THREE.Group();
+        this.root.add(this.wheelsGroup);
+
+        const buildWheelAssembly = (isDual) => {
+          const wg = new THREE.Group();
+          const makeSingleTire = (xOff, withRim) => {
+            const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.56, 0.32, 20), tireMat);
+            tire.rotation.z = Math.PI / 2; tire.position.x = xOff; tire.castShadow = true; wg.add(tire);
+            if (withRim) {
+              const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.35, 16), chromeMat);
+              rim.rotation.z = Math.PI / 2; rim.position.x = xOff; wg.add(rim);
+              for (let sp = 0; sp < 5; sp++) {
+                const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.37, 0.62, 0.06), darkTrimMat);
+                spoke.position.x = xOff; spoke.rotation.x = (sp / 5) * Math.PI; wg.add(spoke);
+              }
+            }
+          };
+          if (isDual) {
+            makeSingleTire(-0.18, false);
+            makeSingleTire(0.18, true);
+          } else {
+            makeSingleTire(0, true);
+          }
+          return wg;
+        };
+
+        // 2 Front Steer Wheels + 2 Rear Dual-Tire Hubs (= 6 tires total)
+        [
+          { x: -1.26, z: 3.55, front: true, dual: false },
+          { x:  1.26, z: 3.55, front: true, dual: false },
+          { x: -1.16, z: -3.25, front: false, dual: true },
+          { x:  1.16, z: -3.25, front: false, dual: true }
+        ].forEach(w => {
+          const piv = new THREE.Group(); piv.position.set(w.x, 0.56, w.z);
+          const wg = buildWheelAssembly(w.dual);
+          if (w.dual && w.x < 0) wg.rotation.y = Math.PI; // Outer alloy rim faces outward
+          piv.add(wg);
+
+          const cal = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.24, 0.22), caliperMat);
+          cal.position.set(w.x > 0 ? -0.1 : 0.1, 0.1, -0.2);
+          piv.add(cal);
+
+          this.wheelsGroup.add(piv);
+          this.wheels.push(wg);
+          if (w.front) this.frontPivots.push(piv);
+        });
+
+        this.scene.add(this.root);
+      }
+
+      // --- Custom .GLB Loader (Supports BOTH Local File & Direct URL) ---
+      _applyLoadedGLTF(gltf, labelName) {
+        const model = gltf.scene;
+        while (this.customVisualGroup.children.length > 0) {
+          this.customVisualGroup.remove(this.customVisualGroup.children[0]);
+        }
+
+        const box = new THREE.Box3().setFromObject(model);
+        const size = new THREE.Vector3();
+        box.getSize(size);
+
+        if (size.x > size.z * 1.15) {
+          model.rotation.y = Math.PI / 2;
+          box.setFromObject(model);
+          box.getSize(size);
+        }
+
+        const longest = Math.max(size.z, size.x, 0.01);
+        this.customBaseScale = 12.0 / longest;
+        model.scale.setScalar(this.customBaseScale);
+
+        const scaledBox = new THREE.Box3().setFromObject(model);
+        const scaledCenter = new THREE.Vector3();
+        scaledBox.getCenter(scaledCenter);
+
+        model.position.x -= scaledCenter.x;
+        model.position.z -= scaledCenter.z;
+        model.position.y -= scaledBox.min.y;
+
+        model.traverse((child) => {
+          if (child.isMesh) { child.castShadow = true; child.receiveShadow = true; }
+        });
+
+        this.customModel = model;
+        this.customVisualGroup.add(model);
+        this.customVisualGroup.scale.setScalar(1.0);
+        this.customVisualGroup.rotation.y = 0;
+        document.getElementById('glb-scale-slider').value = '1.0';
+        document.getElementById('glb-scale-val').textContent = '1.00';
+        document.getElementById('glb-rot-slider').value = '0';
+        document.getElementById('glb-rot-val').textContent = '0°';
+
+        this.defaultVisualGroup.visible = false;
+        this.wheelsGroup.visible = false;
+        document.getElementById('glb-status').textContent = `✅ Loaded: ${labelName}`;
+        Game.showToast(`🚌 Custom 3D Bus (${labelName}) ထည့်သွင်းပြီးပါပြီ!`);
+      }
+
+      loadCustomGLBFile(file) {
+        if (!file || typeof THREE.GLTFLoader === 'undefined') return;
+        document.getElementById('glb-status').textContent = `⏳ Loading ${file.name}...`;
+        const url = URL.createObjectURL(file);
+        new THREE.GLTFLoader().load(url, (gltf) => {
+          URL.revokeObjectURL(url);
+          this._applyLoadedGLTF(gltf, file.name);
+        }, undefined, () => {
+          URL.revokeObjectURL(url);
+          document.getElementById('glb-status').textContent = '❌ ဖိုင်ဖတ်၍မရပါ (.glb စစ်ဆေးပါ)';
+          Game.showToast('❌ Custom .glb ဖိုင် ဖွင့်၍မရပါ');
+        });
+      }
+
+      loadCustomGLBUrl(rawUrl) {
+        const url = (rawUrl || '').trim();
+        if (!url) { Game.showToast('⚠️ .glb URL ထည့်သွင်းပါ'); return; }
+        if (typeof THREE.GLTFLoader === 'undefined') return;
+        document.getElementById('glb-status').textContent = '⏳ Downloading .glb URL...';
+        const loader = new THREE.GLTFLoader();
+        loader.setCrossOrigin('anonymous');
+        loader.load(url, (gltf) => {
+          const shortName = url.split('/').pop().split('?')[0] || 'Custom URL Bus';
+          this._applyLoadedGLTF(gltf, shortName);
+        }, undefined, () => {
+          document.getElementById('glb-status').textContent = '❌ URL ဖွင့်၍မရပါ (CORS/Link စစ်ဆေးပါ)';
+          Game.showToast('❌ URL မှ .glb ဖိုင် ဆွဲယူ၍မရပါ');
+        });
+      }
+
+      setCustomGLBScale(val) {
+        const s = parseFloat(val);
+        document.getElementById('glb-scale-val').textContent = s.toFixed(2);
+        if (this.customModel) this.customVisualGroup.scale.setScalar(s);
+      }
+
+      setCustomGLBRotation(deg) {
+        document.getElementById('glb-rot-val').textContent = `${deg}°`;
+        if (this.customModel) this.customVisualGroup.rotation.y = (parseFloat(deg) * Math.PI) / 180;
+      }
+
+      restoreBuiltInVIP() {
+        while (this.customVisualGroup.children.length > 0) {
+          this.customVisualGroup.remove(this.customVisualGroup.children[0]);
+        }
+        this.customModel = null;
+        this.customVisualGroup.scale.setScalar(1.0);
+        this.customVisualGroup.rotation.y = 0;
+        this.defaultVisualGroup.visible = true;
+        this.wheelsGroup.visible = true;
+        document.getElementById('glb-status').textContent = 'လက်ရှိ: Built-in ရွှေမန္တလာ VIP Express';
+        Game.showToast('↩️ Built-in ရွှေမန္တလာ VIP Express ပြန်သုံးပြီးပါပြီ');
+      }
+
+      setCabinNightGlow(on) {
+        this.cabinLedMat.color.setHex(on ? 0xffe4b5 : 0x475569);
+        this.cabinLight.intensity = on ? 1.6 : 0;
+      }
+
+      toggleEngine() {
+        Game.audio.init();
+        this.engineOn = !this.engineOn;
+        document.getElementById('btn-engine').classList.toggle('active-green', this.engineOn);
+        Game.showToast(this.engineOn ? '🔑 အင်ဂျင်စက်နှိုးပြီး (ON)' : '🔑 အင်ဂျင်စက်ပိတ်ပြီး (OFF)');
+      }
+
+      setGear(g) {
+        Game.audio.init();
+        if (Math.abs(this.phys.velocityMS) > 2.5 && g !== this.phys.gearMode) {
+          Game.showToast('⚠️ ဂီယာပြောင်းရန် အရှိန်လျှော့ပါ');
+          return;
+        }
+        this.phys.gearMode = g;
+        ['D', 'N', 'R'].forEach(k => {
+          const el = document.getElementById(`gear-${k}`);
+          el.classList.remove('active-green', 'active', 'active-red');
+          if (k === g) el.classList.add(g === 'D' ? 'active-green' : (g === 'R' ? 'active-red' : 'active'));
+        });
+      }
+
+      toggleHandbrake() {
+        Game.audio.init();
+        this.handbrake = !this.handbrake;
+        document.getElementById('btn-handbrake').classList.toggle('active-red', this.handbrake);
+        this.audio.playAirBrakeHiss(0.26, 2200, 0.06);
+        Game.showToast(this.handbrake ? '🅿️ Handbrake ဆွဲထားပါသည်' : '🅿️ Handbrake လွှတ်ပြီး');
+      }
+
+      cycleHeadlights(forceMode) {
+        this.headlightMode = typeof forceMode === 'number' ? forceMode : (this.headlightMode + 1) % 3;
+        const labels = ['OFF', 'LOW', 'HI'];
+        const intensities = [0, 3.2, 6.0];
+        this.spotL.intensity = intensities[this.headlightMode];
+        this.hlMat.color.setHex(this.headlightMode === 0 ? 0xe2e8f0 : (this.headlightMode === 1 ? 0xfef3c7 : 0xffffff));
+        this.fogMat.color.setHex(this.headlightMode > 0 ? 0xfde68a : 0x94a3b8);
+        document.getElementById('hud-light-mode').textContent = labels[this.headlightMode];
+        const btn = document.getElementById('btn-lights');
+        btn.classList.toggle('active', this.headlightMode === 1);
+        btn.classList.toggle('active-blue', this.headlightMode === 2);
+      }
+
+      toggleSignal(dir) {
+        this.hazard = false;
+        document.getElementById('btn-hazard').classList.remove('active-red');
+        this.signal = (this.signal === dir) ? null : dir;
+        document.getElementById('btn-sig-l').classList.toggle('active', this.signal === 'left');
+        document.getElementById('btn-sig-r').classList.toggle('active', this.signal === 'right');
+      }
+
+      toggleHazard() {
+        this.hazard = !this.hazard;
+        this.signal = null;
+        document.getElementById('btn-sig-l').classList.remove('active');
+        document.getElementById('btn-sig-r').classList.remove('active');
+        document.getElementById('btn-hazard').classList.toggle('active-red', this.hazard);
+      }
+
+      toggleWipers(force) {
+        this.wipersOn = typeof force === 'boolean' ? force : !this.wipersOn;
+        document.getElementById('btn-wipers').classList.toggle('active-blue', this.wipersOn);
+      }
+
+      fixedStep(dt, ctrl, isRain) {
+        this.phys.fixedUpdate(dt, {
+          steer: ctrl.steer,
+          throttle: ctrl.throttle,
+          brake: ctrl.brake,
+          handbrake: this.handbrake || ctrl.keys.space,
+          engineOn: this.engineOn,
+          doorOpen: this.doorOpen
+        }, isRain);
+
+        if (this.phys.prevVelocityMS > 1.8 && this.phys.velocityMS <= 0.15 && (ctrl.brake > 0.2 || this.handbrake)) {
+          this.audio.playAirBrakeHiss(0.4, 1850, 0.075);
+        }
+
+        const near = this.world.findNearestSample(this.phys.pos.x, this.phys.pos.z);
+        this.currentT = near.t;
+        const dx = this.phys.pos.x - near.point.x, dz = this.phys.pos.z - near.point.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 11.2) {
+          const push = (dist - 11.2) / dist;
+          this.phys.pos.x -= dx * push; this.phys.pos.z -= dz * push;
+          this.phys.velocityMS *= 0.94;
+        }
+        this.phys.pos.y += (near.point.y + 0.16 - this.phys.pos.y) * Math.min(1, 11 * dt);
+
+        this.doorProg += ((this.doorOpen ? 1 : 0) - this.doorProg) * Math.min(1, 5.5 * dt);
+        if (this.wipersOn) this.wiperPhase += dt * 4.2;
+        else this.wiperPhase += (0 - this.wiperPhase) * Math.min(1, 6 * dt);
+
+        this.brakeMat.color.setHex((ctrl.brake > 0.05 || this.handbrake) ? 0xff2222 : 0x6b1414);
+        this.revMat.color.setHex(this.phys.gearMode === 'R' ? 0xf8fafc : 0x475569);
+        const blink = Math.floor(performance.now() / 360) % 2 === 0;
+        const leftOn = (this.signal === 'left' || this.hazard) && blink;
+        const rightOn = (this.signal === 'right' || this.hazard) && blink;
+        this.sigLMat.color.setHex(leftOn ? 0xf59e0b : 0x6e350d);
+        this.sigRMat.color.setHex(rightOn ? 0xf59e0b : 0x6e350d);
+        if (leftOn || rightOn) this.audio.playBlinkerTick();
+
+        let found = -1;
+        for (let i = 0; i < this.world.stopZones.length; i++) {
+          if (this.world.stopZones[i].worldPos.distanceTo(this.phys.pos) < 11.0) { found = i; break; }
+        }
+        this.nearStopIndex = found;
+      }
+
+      _updateCockpitDash() {
+        const { ctx, tex } = this.cockpitDash;
+        ctx.fillStyle = '#090c12'; ctx.fillRect(0, 0, 512, 176);
+        const drawDial = (cx, cy, r, norm, col, lbl) => {
+          ctx.strokeStyle = '#1f2937'; ctx.lineWidth = 10;
+          ctx.beginPath(); ctx.arc(cx, cy, r, Math.PI * 0.78, Math.PI * 2.22); ctx.stroke();
+          ctx.strokeStyle = col; ctx.lineWidth = 6;
+          ctx.beginPath(); ctx.arc(cx, cy, r, Math.PI * 0.78, Math.PI * (0.78 + norm * 1.44)); ctx.stroke();
+          const ang = Math.PI * (0.78 + norm * 1.44);
+          ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 4;
+          ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(ang) * (r - 10), cy + Math.sin(ang) * (r - 10)); ctx.stroke();
+          ctx.fillStyle = '#cbd5e1'; ctx.font = 'bold 18px Inter'; ctx.textAlign = 'center';
+          ctx.fillText(lbl, cx, cy + 36);
+        };
+        drawDial(126, 94, 56, Math.min(1, (Math.abs(this.phys.velocityMS) * 3.6) / 140), '#38bdf8', 'KM/H');
+        drawDial(386, 94, 56, Math.min(1, this.phys.engineRPM / 2600), '#d97706', 'RPM');
+        ctx.fillStyle = '#111827'; ctx.fillRect(208, 42, 96, 90);
+        ctx.fillStyle = '#10b981'; ctx.font = '900 32px Inter'; ctx.textAlign = 'center';
+        ctx.fillText(this.phys.gearMode === 'D' ? `D${this.phys.autoGear}` : this.phys.gearMode, 256, 86);
+        ctx.fillStyle = '#fde68a'; ctx.font = 'bold 16px Inter';
+        ctx.fillText(`${Math.round(Math.abs(this.phys.velocityMS) * 3.6)}`, 256, 118);
+        tex.needsUpdate = true;
+      }
+
+      syncMesh(dt) {
+        this.root.position.copy(this.phys.pos);
+        this.root.rotation.y = this.phys.headingRad;
+
+        const vib = this.engineOn ? Math.sin(performance.now() * 0.05) * 0.005 : 0;
+        this.body.position.y = vib;
+        this.body.rotation.x = this.phys.pitchRad;
+        this.body.rotation.z = this.phys.rollRad;
+
+        this.wheels.forEach((w, idx) => {
+          w.rotation.x = (idx === 2) ? -this.phys.wheelSpinRad : this.phys.wheelSpinRad;
+        });
+        this.frontPivots.forEach(p => { p.rotation.y = this.phys.steerAngleRad; });
+        this.cockpitWheel.rotation.z = this.phys.steerAngleRad * 3.6;
+
+        this.doorMesh.position.x = 1.36 + this.doorProg * 0.16;
+        this.doorMesh.position.z = 4.18 - this.doorProg * 1.18;
+
+        const wipeAng = this.wipersOn ? (Math.sin(this.wiperPhase) * 0.72 - 0.1) : -0.82;
+        this.wiperPivots.forEach(p => { p.rotation.z = wipeAng; });
+
+        if (Game.camMode === 1 && this.defaultVisualGroup.visible) this._updateCockpitDash();
+      }
+    }
+
+    // =========================================================================
+    // 8. REALISTIC AI TRAFFIC (SPAWNED >= 120m FROM START -> ZERO COLLISION)
+    // =========================================================================
+    class RealisticAITraffic {
+      constructor(scene, world) {
+        this.world = world;
+        this.agents = [];
+        const colors = [0xd4d2cc, 0x2c3e50, 0x7c2d2d, 0x3b4d3b, 0x5c574f, 0x1e2530, 0x8c7b65];
+        const count = 12;
+
+        for (let i = 0; i < count; i++) {
+          const type = i % 4 === 0 ? 'van' : (i % 3 === 0 ? 'truck' : 'sedan');
+          const g = new THREE.Group();
+          const col = colors[i % colors.length];
+          const paint = new THREE.MeshStandardMaterial({ color: col, roughness: 0.35, metalness: 0.35 });
+          const glass = new THREE.MeshStandardMaterial({ color: 0x111824, roughness: 0.12, metalness: 0.75 });
+          const hlMat = new THREE.MeshBasicMaterial({ color: 0xd1d5db });
+          const tlMat = new THREE.MeshBasicMaterial({ color: 0x991b1b });
+
+          let halfLen = 2.08;
+          if (type === 'van') {
+            halfLen = 2.6;
+            const body = new THREE.Mesh(new THREE.BoxGeometry(1.92, 1.55, 5.2), paint);
+            body.position.y = 1.15; body.castShadow = true; g.add(body);
+            const win = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.56, 3.8), glass);
+            win.position.set(0, 1.48, 0.2); g.add(win);
+          } else if (type === 'truck') {
+            halfLen = 3.2;
+            const cab = new THREE.Mesh(new THREE.BoxGeometry(2.05, 1.85, 2.1), paint);
+            cab.position.set(0, 1.3, 2.1); cab.castShadow = true; g.add(cab);
+            const cargo = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.35, 4.4), new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.7 }));
+            cargo.position.set(0, 1.6, -1.1); cargo.castShadow = true; g.add(cargo);
+          } else {
+            const lower = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.68, 4.16), paint);
+            lower.position.y = 0.65; lower.castShadow = true; g.add(lower);
+            const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.56, 2.0), glass);
+            cabin.position.set(0, 1.24, -0.15); g.add(cabin);
+          }
+
+          [-0.68, 0.68].forEach(x => {
+            const hl = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 0.08), hlMat);
+            hl.position.set(x, 0.76, halfLen + 0.02); g.add(hl);
+            const tl = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 0.08), tlMat);
+            tl.position.set(x, 0.78, -halfLen - 0.02); g.add(tl);
+          });
+
+          scene.add(g);
+          const dir = i % 2 === 0 ? 1 : -1;
+          // Strictly t = 0.14 .. 0.86 (>= 120m away from Yangon spawn t=0)
+          const safeT = 0.14 + (i / count) * 0.72;
+          this.agents.push({
+            mesh: g, hlMat,
+            t: safeT,
+            baseSpeed: (0.0048 + Math.random() * 0.0026) * dir,
+            lane: dir === 1 ? 3.8 : -3.8,
+            dir,
+            radius: type === 'truck' ? 3.1 : (type === 'van' ? 2.6 : 2.2)
+          });
+        }
+      }
+
+      setLights(on) {
+        this.agents.forEach(a => a.hlMat.color.setHex(on ? 0xfef3c7 : 0xd1d5db));
+      }
+
+      fixedStep(dt, busPhys, canCollide, onCollision) {
+        const up = new THREE.Vector3(0, 1, 0);
+        for (let i = 0; i < this.agents.length; i++) {
+          const a = this.agents[i];
+          const dist = a.mesh.position.distanceTo(busPhys.pos);
+          const scale = (dist < 16 && a.dir === 1) ? 0.25 : 1.0;
+
+          a.t = (a.t + a.baseSpeed * scale * dt + 1) % 1;
+          const pt = this.world.roadCurve.getPointAt(a.t);
+          const tan = this.world.roadCurve.getTangentAt(a.t).normalize();
+          const right = new THREE.Vector3().crossVectors(tan, up).normalize();
+
+          a.mesh.position.copy(pt).addScaledVector(right, a.lane);
+          a.mesh.position.y += 0.16;
+          a.mesh.rotation.y = Math.atan2(tan.x * a.dir, tan.z * a.dir);
+
+          if (canCollide && dist < a.radius + 2.2) {
+            busPhys.velocityMS *= -0.3;
+            const push = busPhys.pos.clone().sub(a.mesh.position).setY(0).normalize();
+            busPhys.pos.x += push.x * 1.1; busPhys.pos.z += push.z * 1.1;
+            onCollision();
+          }
+        }
+      }
+    }
+
+    // =========================================================================
+    // 9. CORE GAME ENGINE (CLEAN STANDARD PBR + 60Hz FIXED LOOP)
+    // =========================================================================
+    const Game = {
+      FIXED_DT: 1 / 60,
+      accumulator: 0,
+      lastTime: 0,
+      elapsed: 0,
+      graceTimer: 3.0,
+      collisionCooldown: 0,
+
+      weathers: ['morning', 'sunset', 'night', 'rain'],
+      weatherIcons: { morning: '🌤️', sunset: '🌅', night: '🌙', rain: '🌧️' },
+      weatherMy: { morning: 'နံနက်ခင်း', sunset: 'နေဝင်ချိန်', night: 'ညဘက်', rain: 'မိုးရွာ' },
+      weatherIdx: 0,
+
+      camMode: 0, // 0: Chase, 1: Cockpit, 2: Orbit
+      camNames: ['Chase', 'Cockpit', 'Orbit'],
+      orbitYaw: 0.55, orbitPitch: 0.24, isOrbitDrag: false, lastPtr: { x: 0, y: 0 },
+
+      init() {
+        this.scene = new THREE.Scene();
+        this.scene.background = new THREE.Color(0xc2ccd6);
+        this.scene.fog = new THREE.FogExp2(0xc2ccd6, 0.0017);
+
+        this.camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.2, 950);
+
+        this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+        this.renderer.setSize(window.innerWidth, window.innerHeight);
+        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+        // Clean, Mobile-Safe PBR Tone Mapping (No PMREM, No White Screen)
+        this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        this.renderer.toneMappingExposure = 1.0;
+        this.renderer.outputEncoding = THREE.sRGBEncoding;
+        this.renderer.shadowMap.enabled = true;
+        this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+        document.getElementById('viewport').appendChild(this.renderer.domElement);
+
+        this._initLightsAndRain();
+
+        this.physics = new MyanmarBusPhysicsEngine();
+        this.audio = new RealisticAudioEngine();
+        this.controls = new ControlManager(this.renderer.domElement, () => this.audio.init());
+        this.world = new RealisticMyanmarWorld(this.scene);
+        this.bus = new VIPExpressCoach(this.scene, this.world, this.audio, this.physics);
+        this.traffic = new RealisticAITraffic(this.scene, this.world);
+
+        document.getElementById('cpp-code-view').innerHTML = highlightCpp(CPP17_SOURCE);
+
+        this._bindEvents();
+        this.applyQuality('medium');
+        this.applyWeather('morning');
+        this._snapChaseCamera();
+
+        this.showToast('🇲🇲 ရွှေမန္တလာ VIP Express • ရန်ကုန်မှ စတင်မောင်းနှင်နိုင်ပါပြီ');
+
+        this.lastTime = performance.now();
+        requestAnimationFrame((t) => this.loop(t));
+      },
+
+      _initLightsAndRain() {
+        // Exact Mobile-Safe Standard PBR Lighting
+        this.hemiLight = new THREE.HemisphereLight(0xb9cde0, 0x4a453c, 0.85);
+        this.scene.add(this.hemiLight);
+
+        this.sunLight = new THREE.DirectionalLight(0xfff4e0, 1.25);
+        this.sunLight.position.set(85, 115, 60);
+        this.sunLight.castShadow = true;
+        this.sunLight.shadow.mapSize.set(1024, 1024);
+        this.sunLight.shadow.camera.near = 10;
+        this.sunLight.shadow.camera.far = 360;
+        const d = 80;
+        this.sunLight.shadow.camera.left = -d; this.sunLight.shadow.camera.right = d;
+        this.sunLight.shadow.camera.top = d;   this.sunLight.shadow.camera.bottom = -d;
+        this.sunLight.shadow.bias = -0.0005;
+        this.scene.add(this.sunLight);
+        this.scene.add(this.sunLight.target);
+
+        // Rain Particle Field
+        const count = 1000;
+        const pos = new Float32Array(count * 3);
+        for (let i = 0; i < count; i++) {
+          pos[i * 3] = (Math.random() - 0.5) * 70;
+          pos[i * 3 + 1] = Math.random() * 38;
+          pos[i * 3 + 2] = (Math.random() - 0.5) * 70;
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        this.rainSystem = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xbac4cc, size: 0.32, transparent: true, opacity: 0.72 }));
+        this.rainSystem.visible = false;
+        this.scene.add(this.rainSystem);
+      },
+
+      _snapChaseCamera() {
+        const p = this.physics.pos, h = this.physics.headingRad;
+        this.camera.position.set(p.x - Math.sin(h) * 13.5, p.y + 4.8, p.z - Math.cos(h) * 13.5);
+        this.camera.lookAt(p.x + Math.sin(h) * 6.5, p.y + 2.3, p.z + Math.cos(h) * 6.5);
+      },
+
+      resetBusToRoad() {
+        this.bus.spawnAtYangon();
+        this.graceTimer = 3.0;
+        this._snapChaseCamera();
+        this.showToast('🔄 ရန်ကုန်ဂိတ်သို့ ပြန်လည်နေရာချပြီးပါပြီ');
+      },
+
+      applyQuality(q) {
+        const dpr = window.devicePixelRatio || 1;
+        if (q === 'low') {
+          this.renderer.setPixelRatio(Math.min(dpr, 1.0));
+          this.renderer.shadowMap.enabled = false;
+        } else if (q === 'medium') {
+          this.renderer.setPixelRatio(Math.min(dpr, 1.5));
+          this.renderer.shadowMap.enabled = true;
+          this.sunLight.shadow.mapSize.set(1024, 1024);
+        } else {
+          this.renderer.setPixelRatio(Math.min(dpr, 2.0));
+          this.renderer.shadowMap.enabled = true;
+          this.sunLight.shadow.mapSize.set(1024, 1024);
+        }
+        if (this.sunLight.shadow.map) { this.sunLight.shadow.map.dispose(); this.sunLight.shadow.map = null; }
+      },
+
+      _bindEvents() {
+        const onResize = () => {
+          this.camera.aspect = window.innerWidth / window.innerHeight;
+          this.camera.updateProjectionMatrix();
+          this.renderer.setSize(window.innerWidth, window.innerHeight);
+          if (this.controls.mode === 'gyro') this.controls.calibrateGyro();
+        };
+        window.addEventListener('resize', onResize);
+        window.addEventListener('orientationchange', () => setTimeout(onResize, 120));
+
+        const dom = this.renderer.domElement;
+        dom.addEventListener('mousedown', (e) => {
+          this.audio.init();
+          if (this.camMode !== 2) return;
+          this.isOrbitDrag = true; this.lastPtr = { x: e.clientX, y: e.clientY };
+        });
+        window.addEventListener('mousemove', (e) => {
+          if (!this.isOrbitDrag) return;
+          this.orbitYaw -= (e.clientX - this.lastPtr.x) * 0.007;
+          this.orbitPitch = Math.max(0.1, Math.min(0.92, this.orbitPitch + (e.clientY - this.lastPtr.y) * 0.005));
+          this.lastPtr = { x: e.clientX, y: e.clientY };
+        });
+        window.addEventListener('mouseup', () => { this.isOrbitDrag = false; });
+
+        // Touch drag for Orbit Camera
+        dom.addEventListener('touchstart', (e) => {
+          if (this.camMode !== 2 || this.controls.mode === 'drag') return;
+          const t = e.changedTouches[0];
+          this.isOrbitDrag = true; this.lastPtr = { x: t.clientX, y: t.clientY };
+        }, { passive: true });
+        dom.addEventListener('touchmove', (e) => {
+          if (!this.isOrbitDrag || this.camMode !== 2) return;
+          const t = e.changedTouches[0];
+          this.orbitYaw -= (t.clientX - this.lastPtr.x) * 0.007;
+          this.orbitPitch = Math.max(0.1, Math.min(0.92, this.orbitPitch + (t.clientY - this.lastPtr.y) * 0.005));
+          this.lastPtr = { x: t.clientX, y: t.clientY };
+        }, { passive: true });
+        dom.addEventListener('touchend', () => { this.isOrbitDrag = false; }, { passive: true });
+
+        window.addEventListener('keydown', (e) => {
+          if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+          const k = e.key.toLowerCase();
+          if (k === 'c') this.cycleCamera();
+          if (k === 'e') this.bus.toggleEngine();
+          if (k === 'l') this.bus.cycleHeadlights();
+          if (k === 'o') this.toggleDoor();
+          if (k === 'h') this.audio.playExpressAirHorn();
+          if (k === 'k') this.bus.toggleWipers();
+          if (k === 'q') this.bus.toggleSignal('left');
+          if (k === 'p') this.bus.toggleHandbrake();
+        });
+      },
+
+      cycleCamera() {
+        this.camMode = (this.camMode + 1) % 3;
+        if (this.camMode === 0) this._snapChaseCamera();
+        this.showToast(`🎥 ကင်မရာ: ${this.camNames[this.camMode]} View`);
+      },
+
+      cycleWeather() {
+        this.audio.init();
+        this.weatherIdx = (this.weatherIdx + 1) % this.weathers.length;
+        const w = this.weathers[this.weatherIdx];
+        this.applyWeather(w);
+        this.showToast(`🌦️ ရာသီဥတု: ${this.weatherMy[w]}`);
+      },
+
+      applyWeather(w) {
+        document.getElementById('btn-weather').textContent = this.weatherIcons[w];
+        const isRain = w === 'rain', isNight = w === 'night';
+        this.rainSystem.visible = isRain;
+        this.world.starField.visible = isNight;
+
+        // Wet glossy asphalt reflection in Rain
+        this.world.roadMat.roughness = isRain ? 0.22 : 0.88;
+        this.world.roadMat.metalness = isRain ? 0.36 : 0.06;
+
+        const lampsOn = (w === 'sunset' || isNight || isRain);
+        this.world.streetLampBulbs.forEach(m => m.color.setHex(lampsOn ? 0xf5d68a : 0x9ca3af));
+        this.world.catEyeMat.color.setHex(lampsOn ? 0xfbbf24 : 0x7c6a3e);
+        this.traffic.setLights(lampsOn);
+        this.bus.setCabinNightGlow(isNight || w === 'sunset');
+
+        if (w === 'morning') {
+          this.scene.background.setHex(0xc2ccd6);
+          this.scene.fog.color.setHex(0xc2ccd6); this.scene.fog.density = 0.0017;
+          this.sunLight.color.setHex(0xfff4e0); this.sunLight.intensity = 1.25;
+          this.hemiLight.color.setHex(0xb9cde0); this.hemiLight.groundColor.setHex(0x4a453c); this.hemiLight.intensity = 0.85;
+          this.world.pagodaLights.forEach(l => l.intensity = 0);
+          this.bus.toggleWipers(false);
+        } else if (w === 'sunset') {
+          this.scene.background.setHex(0xb87654);
+          this.scene.fog.color.setHex(0xb87654); this.scene.fog.density = 0.0022;
+          this.sunLight.color.setHex(0xffc99e); this.sunLight.intensity = 1.08;
+          this.hemiLight.color.setHex(0xd4a38a); this.hemiLight.groundColor.setHex(0x3a2f28); this.hemiLight.intensity = 0.58;
+          this.world.pagodaLights.forEach(l => l.intensity = 1.8);
+          this.bus.cycleHeadlights(1);
+        } else if (w === 'night') {
+          this.scene.background.setHex(0x0b1220);
+          this.scene.fog.color.setHex(0x0b1220); this.scene.fog.density = 0.0032;
+          this.sunLight.color.setHex(0x7c90ad); this.sunLight.intensity = 0.24;
+          this.hemiLight.color.setHex(0x283652); this.hemiLight.groundColor.setHex(0x14171d); this.hemiLight.intensity = 0.26;
+          this.world.pagodaLights.forEach(l => l.intensity = 3.2);
+          this.bus.cycleHeadlights(2);
+        } else if (w === 'rain') {
+          this.scene.background.setHex(0x566069);
+          this.scene.fog.color.setHex(0x566069); this.scene.fog.density = 0.0036;
+          this.sunLight.color.setHex(0xb8c2cc); this.sunLight.intensity = 0.58;
+          this.hemiLight.color.setHex(0x7d8790); this.hemiLight.groundColor.setHex(0x36393b); this.hemiLight.intensity = 0.52;
+          this.world.pagodaLights.forEach(l => l.intensity = 1.1);
+          this.bus.cycleHeadlights(1);
+          this.bus.toggleWipers(true);
+        }
+      },
+
+      toggleDoor() {
+        this.audio.init();
+        if (Math.abs(this.physics.velocityMS) > 2.0) {
+          this.showToast('⚠️ တံခါးဖွင့်ရန် ကားကို အရင်ရပ်ပါ');
+          return;
+        }
+        this.bus.doorOpen = !this.bus.doorOpen;
+        this.audio.playAirBrakeHiss(0.4, 2000, 0.075);
+        document.getElementById('btn-door').classList.toggle('active', this.bus.doorOpen);
+
+        if (this.bus.doorOpen && this.bus.nearStopIndex !== -1 && this.bus.lastServedStop !== this.bus.nearStopIndex) {
+          const st = MYANMAR_STOPS[this.bus.nearStopIndex];
+          this.bus.lastServedStop = this.bus.nearStopIndex;
+          const off = Math.min(this.bus.passengers, 4 + Math.floor(Math.random() * 8));
+          const on = Math.min(this.bus.maxPassengers - (this.bus.passengers - off), 6 + Math.floor(Math.random() * 10));
+          this.bus.passengers = this.bus.passengers - off + on;
+          const earn = on * st.fare;
+          this.bus.money += earn;
+          let fText = '';
+          if (st.fuel && this.physics.fuelPercent < 98) { this.physics.fuelPercent = 100; fText = ' • ⛽ ဆီအပြည့်ဖြည့်ပြီး'; }
+          this.audio.playChime();
+          this.showToast(`🎉 ${st.my}: ခရီးသည် +${on} ဦး (+${earn.toLocaleString()} Ks)${fText}`);
+        }
+      },
+
+      toggleMute() {
+        this.audio.muted = !this.audio.muted;
+        const icon = this.audio.muted ? '🔇' : '🔊';
+        document.getElementById('btn-mute-quick').textContent = icon;
+        const btn = document.getElementById('settings-sound-btn');
+        btn.textContent = this.audio.muted ? '🔇 အသံ: OFF' : '🔊 အသံ: ON';
+        btn.classList.toggle('active-green', !this.audio.muted);
+      },
+
+      showToast(msg) {
+        const box = document.getElementById('toast');
+        document.getElementById('toast-text').textContent = msg;
+        box.classList.remove('hidden');
+        clearTimeout(this._toastTimer);
+        this._toastTimer = setTimeout(() => box.classList.add('hidden'), 3200);
+      },
+
+      _updateCamera(dt) {
+        const p = this.physics.pos, h = this.physics.headingRad;
+        if (this.camMode === 0) {
+          const desired = new THREE.Vector3(
+            p.x - Math.sin(h) * 13.5,
+            Math.max(p.y + 4.8, 4.2),
+            p.z - Math.cos(h) * 13.5
+          );
+          this.camera.position.lerp(desired, Math.min(1, 8.2 * dt));
+          this.camera.lookAt(p.x + Math.sin(h) * 6.5, p.y + 2.3, p.z + Math.cos(h) * 6.5);
+        } else if (this.camMode === 1) {
+          // 1st-Person Cockpit Driver View with Working Gauges & Wipers
+          this.camera.position.set(
+            p.x + Math.sin(h) * 3.92 - Math.cos(h) * 0.68,
+            p.y + 2.74,
+            p.z + Math.cos(h) * 3.92 + Math.sin(h) * 0.68
+          );
+          this.camera.lookAt(
+            this.camera.position.x + Math.sin(h) * 28,
+            this.camera.position.y - 0.85,
+            this.camera.position.z + Math.cos(h) * 28
+          );
+        } else {
+          // Free Orbit Camera
+          const dist = 21, ang = h + this.orbitYaw;
+          const desired = new THREE.Vector3(
+            p.x - Math.sin(ang) * dist,
+            p.y + 6.0 + this.orbitPitch * 14,
+            p.z - Math.cos(ang) * dist
+          );
+          this.camera.position.lerp(desired, Math.min(1, 7.0 * dt));
+          this.camera.lookAt(p.x, p.y + 2.2, p.z);
+        }
+      },
+
+      _updateHUD() {
+        const kmh = Math.round(Math.abs(this.physics.velocityMS) * 3.6);
+        document.getElementById('hud-speed').textContent = kmh;
+
+        const gearTxt = this.physics.gearMode === 'D' ? `D${this.physics.autoGear}` : this.physics.gearMode;
+        document.getElementById('hud-gear-rpm').textContent = `${gearTxt} • ${Math.round(this.physics.engineRPM)} RPM`;
+        document.getElementById('hud-rpm-bar').style.width = `${Math.round((this.physics.engineRPM / 2600) * 100)}%`;
+
+        document.getElementById('hud-money').textContent = `${this.bus.money.toLocaleString()} Ks`;
+        document.getElementById('hud-pax').textContent = `👥${this.bus.passengers}/${this.bus.maxPassengers}`;
+        document.getElementById('hud-fuel').style.width = `${Math.round(this.physics.fuelPercent)}%`;
+        document.getElementById('hud-cam-weather').textContent = `${this.camNames[this.camMode]} • ${this.weatherMy[this.weathers[this.weatherIdx]]}`;
+
+        // Live Myanmar GPS Mini-Map
+        const t = this.bus.currentT;
+        let cIdx = 0;
+        for (let i = MYANMAR_STOPS.length - 1; i >= 0; i--) { if (t >= MYANMAR_STOPS[i].t) { cIdx = i; break; } }
+        const nIdx = (cIdx + 1) % MYANMAR_STOPS.length;
+        const curr = MYANMAR_STOPS[cIdx], next = MYANMAR_STOPS[nIdx];
+        let dT = next.t - t; if (dT < 0) dT += 1;
+        document.getElementById('hud-city').textContent = `📍 ${curr.my.split(' ')[0]}`;
+        document.getElementById('hud-next').innerHTML = `➔ ${next.my.split(' ')[0]} • <span class="font-num text-sky-300">${Math.round(dT * 2200)}m</span>`;
+
+        let segLen = next.t - curr.t; if (segLen <= 0) segLen += 1;
+        let segP = t - curr.t; if (segP < 0) segP += 1;
+        const a = Math.min(1, Math.max(0, segP / segLen));
+        const mx = curr.mapX + (next.mapX - curr.mapX) * a;
+        const my = curr.mapY + (next.mapY - curr.mapY) * a;
+        const deg = (Math.atan2(next.mapX - curr.mapX, -(next.mapY - curr.mapY)) * 180) / Math.PI;
+        document.getElementById('gps-bus-marker').setAttribute('transform', `translate(${mx.toFixed(1)}, ${my.toFixed(1)}) rotate(${deg.toFixed(1)})`);
+
+        // Station Boarding Prompt
+        const stBtn = document.getElementById('station-btn');
+        if (this.bus.nearStopIndex !== -1) {
+          stBtn.classList.remove('hidden');
+          const st = MYANMAR_STOPS[this.bus.nearStopIndex];
+          stBtn.textContent = Math.abs(this.physics.velocityMS) > 2.0
+            ? `🛑 ${st.my.split(' ')[0]} — ကားရပ်ပြီး တံခါးဖွင့်ပါ`
+            : (this.bus.doorOpen ? `✅ ${st.my.split(' ')[0]} — တံခါးပိတ်ရန် နှိပ်ပါ` : `🚪 ${st.my.split(' ')[0]} — တံခါးဖွင့်ရန် နှိပ်ပါ`);
+        } else stBtn.classList.add('hidden');
+
+        // Live C++17 Telemetry inside Settings Modal
+        if (!document.getElementById('settings-modal').classList.contains('hidden')) {
+          document.getElementById('tele-rpm').textContent = `${Math.round(this.physics.engineRPM)} • ${gearTxt}`;
+          document.getElementById('tele-torque').textContent = `${Math.round(this.physics.currentTorqueNm)} Nm`;
+          document.getElementById('tele-slip').textContent = `${(this.physics.slipRatio * 100).toFixed(1)}% • ${Math.round(this.physics.tireGrip * 100)}%`;
+          document.getElementById('tele-susp').textContent = `${this.physics.frontSuspCm.toFixed(1)} / ${this.physics.rearSuspCm.toFixed(1)} cm`;
+          document.getElementById('tele-att').textContent = `${(this.physics.pitchRad * 57.3).toFixed(1)}° / ${(this.physics.rollRad * 57.3).toFixed(1)}°`;
+          document.getElementById('tele-temp').textContent = `${Math.round(this.physics.engineTempC)}°C • 60Hz`;
+        }
+      },
+
+      loop(now) {
+        requestAnimationFrame((t) => this.loop(t));
+        const frameDt = Math.min((now - this.lastTime) / 1000, 0.05);
+        this.lastTime = now;
+        this.elapsed += frameDt;
+
+        const isRain = this.weathers[this.weatherIdx] === 'rain';
+        if (this.graceTimer > 0) this.graceTimer = Math.max(0, this.graceTimer - frameDt);
+        if (this.collisionCooldown > 0) this.collisionCooldown = Math.max(0, this.collisionCooldown - frameDt);
+
+        this.controls.update(frameDt);
+        this.accumulator += frameDt;
+        while (this.accumulator >= this.FIXED_DT) {
+          this.bus.fixedStep(this.FIXED_DT, this.controls, isRain);
+          this.traffic.fixedStep(this.FIXED_DT, this.physics, this.graceTimer <= 0, () => {
+            if (this.collisionCooldown <= 0) {
+              this.collisionCooldown = 1.2;
+              this.audio.playBump();
+              this.showToast('💥 ယာဉ်တိုက်မှုဖြစ်ပါသည်! ဂရုစိုက်မောင်းနှင်ပါ');
+            }
+          });
+          this.accumulator -= this.FIXED_DT;
+        }
+        this.bus.syncMesh(frameDt);
+        this.audio.update(this.physics.engineRPM, this.controls.throttle, this.bus.engineOn, isRain);
+
+        // Move DirectionalLight Shadow Frustum & Rain smoothly with the bus
+        const p = this.physics.pos;
+        this.sunLight.position.set(p.x + 85, p.y + 115, p.z + 60);
+        this.sunLight.target.position.copy(p);
+        this.sunLight.target.updateMatrixWorld();
+
+        if (this.rainSystem.visible) {
+          this.rainSystem.position.copy(p);
+          const arr = this.rainSystem.geometry.attributes.position.array;
+          for (let i = 1; i < arr.length; i += 3) {
+            arr[i] -= 42 * frameDt;
+            if (arr[i] < -2) arr[i] = 36;
+          }
+          this.rainSystem.geometry.attributes.position.needsUpdate = true;
+        }
+
+        this.world.update(frameDt, this.elapsed);
+        this._updateCamera(frameDt);
+        this._updateHUD();
+        this.renderer.render(this.scene, this.camera);
+      }
+    };
+
+    // =========================================================================
+    // 10. UI CONTROLLER
+    // =========================================================================
+    const UI = {
+      selectControlMode(mode) {
+        document.querySelectorAll('[data-ctrl]').forEach(el => el.classList.toggle('selected', el.dataset.ctrl === mode));
+        if (Game.controls) Game.controls.setMode(mode);
+      },
+
+      cycleControlQuick() {
+        const order = ['wheel', 'gyro', 'drag'];
+        const names = { wheel: '🎡 စတီယာတိုင်', gyro: '📱 ဖုန်းစောင်း', drag: '👆 လက်ဆွဲ' };
+        const next = order[(order.indexOf(Game.controls.mode) + 1) % order.length];
+        this.selectControlMode(next);
+        Game.showToast(`ထိန်းချုပ်မှု: ${names[next]}`);
+      },
+
+      setQuality(q) {
+        document.querySelectorAll('[data-qual]').forEach(el => el.classList.toggle('selected', el.dataset.qual === q));
+        if (Game.renderer) Game.applyQuality(q);
+      },
+
+      toggleSettings(open) {
+        const m = document.getElementById('settings-modal');
+        m.classList.toggle('hidden', !open); m.classList.toggle('flex', open);
+      },
+
+      switchTab(tab) {
+        ['general', 'garage', 'cpp'].forEach(t => {
+          const panel = document.getElementById(`tab-${t}`);
+          const btn = document.getElementById(`tab-btn-${t}`);
+          const active = (t === tab);
+          panel.classList.toggle('hidden', !active);
+          if (t === 'cpp') panel.classList.toggle('flex', active);
+          btn.className = active
+            ? 'py-2 rounded-xl text-[11px] font-bold bg-amber-500 text-slate-950 cursor-pointer'
+            : 'py-2 rounded-xl text-[11px] font-bold bg-slate-800 text-slate-200 border border-white/15 cursor-pointer';
+        });
+      },
+
+      copyCppCode() {
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = CPP17_SOURCE;
+          ta.style.position = 'fixed'; ta.style.opacity = '0';
+          document.body.appendChild(ta); ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+          Game.showToast('✅ C++17 Source Code ကို ကူးယူပြီးပါပြီ!');
+        } catch (e) {
+          Game.showToast('⚠️ ကူးယူ၍မရပါ');
+        }
+      },
+
+      downloadCppCode() {
+        try {
+          const blob = new Blob([CPP17_SOURCE], { type: 'text/plain;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url; a.download = 'MyanmarBusVehicleEngine.cpp';
+          document.body.appendChild(a); a.click(); document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+          Game.showToast('⬇️ MyanmarBusVehicleEngine.cpp ဒေါင်းလုဒ်ဆွဲပြီးပါပြီ!');
+        } catch (e) {}
+      }
+    };
+
+    window.onload = function () {
+      Game.init();
+    };
+  </script>
+</body>
+</html>
